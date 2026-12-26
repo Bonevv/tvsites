@@ -29,8 +29,8 @@ final class MovieEpisodes {
             String key=id(ep.season,ep.number,ep.page);Choice choice=found.computeIfAbsent(key,k->new Choice(ep));
             choice.movie.parent=series;choice.movie.season=ep.season;choice.movie.episodeNumber=ep.number;choice.movie.episodeKey=key;
             boolean duplicate=false;for(MovieCatalog.Entry old:choice.movie.sources)duplicate|=old.page.equals(ep.page);if(duplicate)continue;
-            MovieCatalog.Entry selected=MovieStore.decodeEntry(MovieStore.encodeEntry(source));selected.page=ep.page;selected.embed=ep.embed;
-            selected.title=series.title()+" · "+choice.label();selected.episodes.clear();selected.seasons.clear();choice.movie.sources.add(selected);
+            MovieCatalog.Entry selected=source.copy(false);selected.page=ep.page;selected.embed=ep.embed;
+            selected.title=series.title()+" · "+choice.label();choice.movie.sources.add(selected);
         }
         List<Choice> out=new ArrayList<>(found.values());out.sort(Comparator.comparingInt((Choice c)->c.season).thenComparingInt(c->c.number));return out;
     }

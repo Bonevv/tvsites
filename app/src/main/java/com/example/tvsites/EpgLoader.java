@@ -8,22 +8,28 @@ import java.util.TreeSet;
 import java.util.concurrent.*;
 import java.util.zip.GZIPInputStream;
 
-/** One cancellable, on-demand XMLTV load. The full guide lives on disk, never in RAM. */
+/**
+ * One cancellable, on-demand XMLTV load. The big guides live only on disk. Two small files are prepared from them:
+ * a short one for the home screen, the lists and the player, and one for three days, read only by the guide screen.
+ */
 final class EpgLoader {
     static final String URL_BG = "https://iptv-epg.org/files/epg-bg.xml.gz";
-    interface Callback { void loaded(EpgGuide guide, String error); }
+    static final String URL_TR = "https://iptv-epg.org/files/epg-tr.xml.gz";
+    /** last is false when a more complete guide will follow from the same load. */
+    interface Callback { void loaded(EpgGuide guide, String error, boolean last); }
     /** Reports how a load went and how long it took (for the diagnostics journal). */
     interface Timing { void done(String what, long millis); }
-    private static final String MINI = "epg-mini.json";
+    private static final String MINI = "epg-mini.txt", DAYS = "epg-days.txt";
+    private static final long HOUR = 60L * 60 * 1000;
     private volatile Timing timing;
     void setTiming(Timing value) { timing = value; }
     private void note(String what, long startNanos) {
         Timing t = timing;
         if (t != null) t.done(what, (System.nanoTime() - startNanos) / 1000000L);
     }
-    private final String source;
-    EpgLoader() { this(URL_BG); }
-    EpgLoader(String source) { this.source = source; }
+    private final String bulgarian, turkish;
+    EpgLoader() { this(URL_BG, URL_TR); }
+    EpgLoader(String bulgarian, String turkish) { this.bulgarian = bulgarian; this.turkish = turkish; }
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "tv-epg");
         t.setDaemon(true);
@@ -33,81 +39,73 @@ final class EpgLoader {
     private volatile HttpURLConnection connection;
     private volatile boolean cancelled;
 
+    /** Shows what is on the box, downloads what is old, prepares the small files and answers with the short guide. */
     void load(File directory, Collection<String> names, Callback callback) {
         worker.execute(() -> {
             long t0 = System.nanoTime();
-            File cache = new File(directory, "epg-bg.xml.gz");
-            File mini = new File(directory, MINI);
+            File bg = new File(directory, "epg-bg.xml.gz"), tr = new File(directory, "epg-tr.xml.gz");
+            File mini = new File(directory, MINI), days = new File(directory, DAYS);
+            boolean both = EpgGuide.wantsTurkish(names);
+            String complete = "v2 " + namesKey(names), partial = complete + " bg";
             String warning = null;
-            String how = "пълно четене";
             try {
-                if (!cache.isFile() || System.currentTimeMillis() - cache.lastModified() > 6L * 60 * 60 * 1000) {
-                    try { download(cache); how = "изтегляне и пълно четене"; }
-                    catch (IOException e) {
-                        if (!cache.isFile()) throw e;
-                        warning = "Показана е запазената програма. Няма връзка за обновяване.";
+                new File(directory, "epg-mini.json").delete(); // from older versions
+                Small small = small(mini);
+                boolean download = old(bg, 6 * HOUR);
+                if (small != null && (download || !small.title.equals(complete))) answer(callback, small.guide, null, false);
+                try { if (download) download(bulgarian, bg); }
+                catch (IOException e) {
+                    if (!bg.isFile()) throw e;
+                    warning = "Показана е запазената програма. Няма връзка за обновяване.";
+                }
+                // The small files were written after the last download and for the same channels: nothing to unpack.
+                boolean fresh = small != null && mini.lastModified() >= bg.lastModified() && days.lastModified() >= bg.lastModified();
+                if (fresh && small.title.equals(complete)) {
+                    note("малък файл", t0);
+                    answer(callback, small.guide, warning, true);
+                    return;
+                }
+                EpgGuide.Builder builder = new EpgGuide.Builder(names, System.currentTimeMillis());
+                read(builder, bg, false);
+                EpgGuide guide = builder.build();
+                if (both) {
+                    save(directory, guide, partial);
+                    note("българска програма", t0);
+                    answer(callback, guide.shortened(System.currentTimeMillis()), warning, false);
+                    // The Turkish guide is an addition: when it is missing, everything else must still work.
+                    try { if (old(tr, 24 * HOUR)) download(turkish, tr); } catch (IOException e) { if (cancelled) throw e; }
+                    if (tr.isFile()) {
+                        try { read(builder, tr, true); guide = builder.build(); }
+                        catch (Exception e) { if (cancelled) throw e; }
                     }
                 }
-                // Малкият файл е записан след последното изтегляне и е за същите канали: същото съдържание
-                // без да се чете и разгъва целият файл.
-                EpgGuide fast = readMini(mini, cache, namesKey(names));
-                if (fast != null) {
-                    note("малък файл", t0);
-                    if (!cancelled) callback.loaded(fast, warning);
-                    return;
-                }
-                try (InputStream in = new LimitedInputStream(new GZIPInputStream(new FileInputStream(cache)), 96L * 1024 * 1024)) {
-                    EpgGuide guide = EpgGuide.parse(in, names, System.currentTimeMillis());
-                    writeMini(mini, guide, namesKey(names));
-                    note(how, t0);
-                    if (!cancelled) callback.loaded(guide, warning);
-                } catch (Exception e) {
-                    if (!cancelled) cache.delete(); // A retry must replace a damaged cached guide.
-                    throw e;
-                }
+                save(directory, guide, complete);
+                note("пълно четене", t0);
+                answer(callback, guide.shortened(System.currentTimeMillis()), warning, true);
             } catch (Exception e) {
-                if (!cancelled) callback.loaded(null, "Програмата временно не е достъпна. Каналите могат да се гледат.");
+                answer(callback, null, "Програмата временно не е достъпна. Каналите могат да се гледат.", true);
             } finally { worker.shutdown(); }
         });
     }
 
-    /** Reads only an already downloaded guide. It never makes a network request. */
-    void loadCached(File directory, Collection<String> names, Callback callback) {
+    /** For use while a channel is playing: only a small file, never a big one and never the network. */
+    void loadMini(File directory, Callback callback) { loadPrepared(MINI, directory, callback); }
+
+    /** All three days, for the guide screen. */
+    void loadDays(File directory, Callback callback) { loadPrepared(DAYS, directory, callback); }
+
+    private void loadPrepared(String name, File directory, Callback callback) {
         worker.execute(() -> {
-            try {
-                Thread.currentThread().setPriority(Thread.MIN_PRIORITY);
-                long t0 = System.nanoTime();
-                File cache = new File(directory, "epg-bg.xml.gz");
-                EpgGuide fast = readMiniAny(new File(directory, MINI));
-                if (fast != null && hasAny(fast, names)) {
-                    note("малък файл", t0);
-                    if (!cancelled) callback.loaded(fast, null);
-                    return;
-                }
-                if (!cache.isFile()) { if (!cancelled) callback.loaded(null, null); return; }
-                try (InputStream in = new LimitedInputStream(new GZIPInputStream(new FileInputStream(cache)), 96L * 1024 * 1024)) {
-                    EpgGuide guide = EpgGuide.parse(in, names, System.currentTimeMillis());
-                    note("пълно четене", t0);
-                    if (!cancelled) callback.loaded(guide, null);
-                }
-            } catch (Exception e) {
-                if (!cancelled) callback.loaded(null, null);
-            } finally { worker.shutdown(); }
+            long t0 = System.nanoTime();
+            Small small = small(new File(directory, name));
+            note(name.equals(DAYS) ? "програма за три дни" : "малък файл", t0);
+            answer(callback, small == null ? null : small.guide, null, true);
+            worker.shutdown();
         });
     }
 
-    /** For use while a channel is playing: reads only the small prepared file, never the big one and never the network. */
-    void loadMini(File directory, Callback callback) {
-        worker.execute(() -> {
-            try {
-                long t0 = System.nanoTime();
-                EpgGuide guide = readMiniAny(new File(directory, MINI));
-                note("малък файл", t0);
-                if (!cancelled) callback.loaded(guide, null);
-            } catch (Exception e) {
-                if (!cancelled) callback.loaded(null, null);
-            } finally { worker.shutdown(); }
-        });
+    private void answer(Callback callback, EpgGuide guide, String error, boolean last) {
+        if (!cancelled) callback.loaded(guide, error, last);
     }
 
     private static int namesKey(Collection<String> names) {
@@ -116,81 +114,71 @@ final class EpgLoader {
         return keys.hashCode();
     }
 
-    private static boolean hasAny(EpgGuide guide, Collection<String> names) {
-        long now = System.currentTimeMillis();
-        for (String n : names) if (!guide.forChannel(n, now).isEmpty()) return true;
-        return false;
-    }
+    private static boolean old(File file, long maxAge) { return !file.isFile() || System.currentTimeMillis() - file.lastModified() > maxAge; }
 
-    private static String readText(File f) throws IOException {
-        if (f.length() > 8L * 1024 * 1024) throw new IOException("too large");
-        try (InputStream in = new FileInputStream(f); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[16384];
-            int n;
-            while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
-            return out.toString("UTF-8");
+    private void read(EpgGuide.Builder builder, File file, boolean turkish) throws Exception {
+        try (InputStream in = new LimitedInputStream(new GZIPInputStream(new FileInputStream(file), 16384), 96L * 1024 * 1024)) {
+            builder.read(in, turkish);
+        } catch (Exception e) {
+            if (!cancelled) file.delete(); // the next attempt must replace a damaged file
+            throw e;
         }
     }
 
-    /** The compact copy, whatever channels it was made for. */
-    private static EpgGuide readMiniAny(File mini) {
-        try {
-            if (!mini.isFile()) return null;
-            String all = readText(mini);
-            int nl = all.indexOf('\n');
-            return nl < 0 ? null : EpgGuide.fromJson(all.substring(nl + 1));
-        } catch (Exception e) {
+    private static final class Small {
+        final String title;
+        final EpgGuide guide;
+        Small(String title, EpgGuide guide) { this.title = title; this.guide = guide; }
+    }
+    /** A small file, if it is whole. */
+    private static Small small(File file) {
+        if (!file.isFile() || file.length() > 16L * 1024 * 1024) return null;
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(file), "UTF-8"), 16384)) {
+            String title = in.readLine();
+            return title == null || !title.startsWith("v2 ") ? null : new Small(title, EpgGuide.read(in));
+        } catch (IOException e) {
             return null;
         }
     }
 
-    /** The compact copy, only if it was written after the big file and for the same channels. */
-    private static EpgGuide readMini(File mini, File cache, int key) {
-        try {
-            if (!mini.isFile() || mini.lastModified() < cache.lastModified()) return null;
-            String all = readText(mini);
-            int nl = all.indexOf('\n');
-            if (nl < 0 || Integer.parseInt(all.substring(0, nl).trim()) != key) return null;
-            return EpgGuide.fromJson(all.substring(nl + 1));
-        } catch (Exception e) {
-            return null;
-        }
+    private void save(File directory, EpgGuide guide, String title) throws IOException {
+        if (cancelled) throw new IOException("cancelled");
+        write(new File(directory, DAYS), guide, title);
+        write(new File(directory, MINI), guide.shortened(System.currentTimeMillis()), title);
     }
 
-    private static void writeMini(File mini, EpgGuide guide, int key) {
+    private static void write(File file, EpgGuide guide, String title) {
+        File temp = new File(file.getParentFile(), file.getName() + ".tmp");
         try {
-            File tmp = new File(mini.getParentFile(), MINI + ".tmp");
-            try (OutputStream out = new FileOutputStream(tmp)) {
-                out.write((key + "\n").getBytes("UTF-8"));
-                out.write(guide.toJson().getBytes("UTF-8"));
+            try (Writer out = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(temp), "UTF-8"), 16384)) {
+                out.append(title).append('\n');
+                guide.write(out);
             }
-            if (!tmp.renameTo(mini)) tmp.delete();
-        } catch (Exception ignored) {
-            // без малък файл следващото четене пак е пълно
+            if (!temp.renameTo(file)) temp.delete();
+        } catch (IOException e) {
+            temp.delete(); // without the small file the next reading is a full one again
         }
     }
 
-    private void download(File target) throws IOException {
-        File temp = new File(target.getParentFile(), "epg-bg.tmp");
-        HttpURLConnection c = (HttpURLConnection) new URL(source).openConnection();
+    private void download(String address, File target) throws IOException {
+        File temp = new File(target.getParentFile(), target.getName() + ".tmp");
+        HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
         connection = c;
         c.setConnectTimeout(12000); c.setReadTimeout(15000);
         c.setRequestProperty("Accept-Encoding", "identity");
         try {
             if (cancelled) throw new IOException("cancelled");
             if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
-            try (InputStream in = new LimitedInputStream(c.getInputStream(), 12L * 1024 * 1024);
+            byte[] buffer = new byte[16384];
+            try (InputStream in = new LimitedInputStream(c.getInputStream(), 16L * 1024 * 1024);
                  OutputStream out = new FileOutputStream(temp)) {
-                byte[] buffer = new byte[16384];
-                int n;
-                while ((n = in.read(buffer)) != -1) {
+                for (int n; (n = in.read(buffer)) != -1; ) {
                     if (cancelled || Thread.currentThread().isInterrupted()) throw new IOException("cancelled");
                     out.write(buffer, 0, n);
                 }
             }
-            // Verify the compressed file before replacing a previously usable cache.
-            try (InputStream in = new LimitedInputStream(new GZIPInputStream(new FileInputStream(temp)), 96L * 1024 * 1024)) {
-                byte[] buffer = new byte[16384];
+            // The archive is checked before it replaces a file that works.
+            try (InputStream in = new LimitedInputStream(new GZIPInputStream(new FileInputStream(temp), 16384), 96L * 1024 * 1024)) {
                 while (in.read(buffer) != -1) if (cancelled) throw new IOException("cancelled");
             }
             if (!temp.renameTo(target)) throw new IOException("cache rename");

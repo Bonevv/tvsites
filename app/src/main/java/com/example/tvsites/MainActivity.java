@@ -1,19 +1,11 @@
 package com.example.tvsites;
 
-import android.animation.ValueAnimator;
-import android.graphics.BitmapShader;
-import android.graphics.DashPathEffect;
-import android.graphics.LinearGradient;
-import android.graphics.Matrix;
-import android.graphics.RadialGradient;
 import android.graphics.Rect;
-import android.graphics.Shader;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.app.Activity;
 import android.app.ActivityManager;
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -23,7 +15,6 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -52,7 +43,6 @@ import android.view.MotionEvent;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -68,16 +58,13 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.BaseAdapter;
 import android.widget.AdapterView;
-import android.widget.GridView;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
-import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -100,11 +87,11 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.AbstractMap;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -113,7 +100,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.ExecutorService;
@@ -133,7 +119,7 @@ public class MainActivity extends Activity {
     private static final String UPDATE_REPO = "Bonevv/tvsites";
 
     // Адрес на текстов файл с настройки (сайтове и блокирани домейни).
-    // Остави го празен, ако не искаш да го ползваш. Пример за формата: tvsites-example.txt
+    // Остави го празен, ако не искаш да го ползваш.
     private static final String CONFIG_URL = "";
 
     // Сайтове по подразбиране: {етикет, адрес, режим, група}. Режим: "" | "mobile" | "desktop"
@@ -257,23 +243,6 @@ public class MainActivity extends Activity {
                 + "bubbles:true,cancelable:true}));});}}"
                 + "})(" + JSONObject.quote(text) + "," + (submit ? "true" : "false") + ")";
     }
-
-    // Цветове
-    // Shared navy and blue display tokens.
-    private static final int C_BG = TvTheme.BACKGROUND;
-    private static final int C_ACCENT = TvTheme.BLUE;
-    private static final int C_MUTED = 0xFFA2ADCB;
-    private static final int C_DANGER = 0xFFF87171;
-    private static final int[] BADGES = {
-            0xFF3F6FB5, 0xFF2F8F83, 0xFF6B5BB8, 0xFFB5566B,
-            0xFFB7822F, 0xFF4C8F4E, 0xFF5B7DB1,
-    };
-    private static final int C_AMBER = C_ACCENT;
-    private static final String[] BG_DAYS = {"неделя", "понеделник", "вторник", "сряда",
-            "четвъртък", "петък", "събота"};
-    private static final String[] BG_MONTHS = {"януари", "февруари", "март", "април", "май",
-            "юни", "юли", "август", "септември", "октомври", "ноември", "декември"};
-    private static final int COLS = 3;
 
     // Над този размер на кеша приложението пита дали да го изчисти.
     private static final long CACHE_ASK_BYTES = 150L * 1024 * 1024;
@@ -405,46 +374,31 @@ public class MainActivity extends Activity {
     // ---- таймер за заспиване (ръчен) ----
     private static final int[] SLEEP_MIN = {0, 15, 30, 45, 60, 90, 120};
     private long sleepAt; // кога спира (uptimeMillis); 0 = изключен
-    private AlertDialog sleepDialog;
     private final Runnable sleepWarn = new Runnable() {
         @Override
         public void run() {
             if (isFinishing() || sleepAt == 0) return;
-            sleepDialog = new AlertDialog.Builder(MainActivity.this)
-                    .setTitle("Таймер за заспиване")
-                    .setMessage("След 1 минута приложението ще спре.")
-                    .setPositiveButton("Остани още 30 мин", new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface d, int w) {
-                            setSleep(30);
-                        }
-                    })
-                    .setNegativeButton("Добре", null)
-                    .show();
+            tvAsk("Таймер за заспиване", "След 1 минута приложението ще спре.", "Остани още 30 мин", () -> setSleep(30), "Добре");
         }
     };
     private final Runnable sleepFire = new Runnable() {
         @Override
         public void run() {
             sleepAt = 0;
-            try {
-                if (sleepDialog != null) sleepDialog.dismiss();
-            } catch (Exception ignored) {
-            }
+            tvDialogClose();
             logEvent("Таймерът за заспиване спря приложението");
             if (!isFinishing()) exitApp();
         }
     };
     // Версия на отворения сайт: "" (както е по подразбиране на устройството), "mobile" или "desktop".
     private String curMode = "";
-    private final HashSet<String> iconBusy = new HashSet<>();
 
     private static final int CURSOR_SIZE = 40;
     private static final int CURSOR_HIDE_MS = 4000;
 
     // ---- екрани ----
     private FrameLayout root;
-    private ScrollView menuHolder;
+    private TvPage menuHolder;
     private LinearLayout menu;
     private volatile WebView web;
     private LinearLayout websiteToolbar;
@@ -532,7 +486,7 @@ public class MainActivity extends Activity {
 
     // Ред от панела с опции.
     private static class LogRow {
-        static final int HEADER = 0, ACTION = 1, DOMAIN = 2, NOTE = 3;
+        static final int DOMAIN = 0, NOTE = 1;
         int kind;
         String icon, title, sub, state;
         int stateColor;
@@ -584,14 +538,6 @@ public class MainActivity extends Activity {
         }
     };
 
-    // Лек ефект при фокус върху бутон в менюто.
-    private final View.OnFocusChangeListener focusAnim = new View.OnFocusChangeListener() {
-        @Override
-        public void onFocusChange(View v, boolean has) {
-            v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(120).start();
-        }
-    };
-
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
@@ -599,12 +545,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // Мерна единица на менюто (макет 1600x900) и шрифтове на системата.
+        // Мерна единица на менюто (макет 1600x900).
         android.util.DisplayMetrics dm0 = getResources().getDisplayMetrics();
         U = Math.min(dm0.heightPixels, dm0.widthPixels * 9f / 16f) / 900f;
-        tfCondBold = Typeface.create("sans-serif", Typeface.BOLD);
-        tfCond = Typeface.create("sans-serif", Typeface.NORMAL);
-        tfMedium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
         installCrashLogger();
         logEvent("Приложението стартира (v" + installedName() + ") - " + deviceLine(), true);
         prefs = getSharedPreferences("tvsites", MODE_PRIVATE);
@@ -614,25 +557,17 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
 
-        menuHolder = new ScrollView(this);
-        menuHolder.setFillViewport(true);
-        menuHolder.setClipChildren(false);
-        menuHolder.setClipToPadding(false);
-        menuHolder.setVerticalScrollBarEnabled(false);
-        menuHolder.setBackground(pageBg());
+        menuHolder = new TvPage(this, U);
+        menuHolder.setBackground(TvTheme.background());
         menu = new LinearLayout(this);
         menu.setOrientation(LinearLayout.VERTICAL);
-        menu.setGravity(Gravity.CENTER_VERTICAL);
         menu.setClipChildren(false);
         menu.setClipToPadding(false);
-        menu.setPadding(u(64), u(30), u(64), u(22));
-        menuHolder.addView(menu, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(menuHolder, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        menuHolder.addView(menu, new ViewGroup.LayoutParams(MP, WC));
+        root.addView(menuHolder, new FrameLayout.LayoutParams(MP, MP));
 
-        menuHolder.setBackground(TvTheme.background());
         appBar = new AppNavigation(this, U, this::showSection);
+        menuHolder.setBar(appBar);
         appBar.setContentAction(this::focusSectionContent);
         appBar.setSearchAction(this::showSectionSearch);
         FrameLayout.LayoutParams nav = new FrameLayout.LayoutParams(MP, MP);
@@ -1158,27 +1093,19 @@ public class MainActivity extends Activity {
         }
         box.addView(text(overview, detailed ? 20 : 23, TvTheme.TEXT, tfMedium, false), lp(MP, WC));
         if (detailed) {
-            box.addView(text("Последни събития", 22, TvTheme.BLUE_LIGHT, Typeface.DEFAULT_BOLD, true), lpTopW(MP, WC, u(18)));
+            box.addView(text("Последни събития", 22, TvTheme.BLUE_LIGHT, tfCondBold, true), lpTopW(MP, WC, u(18)));
             box.addView(text(last, 16, TvTheme.MUTED, tfMedium, false), lpTopW(MP, WC, u(8)));
         }
         if (detailed && !snaps.isEmpty()) {
-            box.addView(text("Снимки при заседване (най-новата първа)", 22, T_SKY2, Typeface.DEFAULT_BOLD, true), lpTopW(MP, WC, u(18)));
+            box.addView(text("Снимки при заседване (най-новата първа)", 22, T_SKY2, tfCondBold, true), lpTopW(MP, WC, u(18)));
             box.addView(text(snaps, 15, T_TEXT2, tfMedium, false), lpTopW(MP, WC, u(8)));
         }
-        ScrollView sv = new ScrollView(this);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.setFocusable(true);
-        sv.addView(box, new ViewGroup.LayoutParams(MP, WC));
-        card.addView(sv, lpTopW(MP, u(detailed ? 400 : 220), u(18)));
+        View text = tvLongText(card, box, 820, detailed ? 400 : 220, 18);
         card.addView(tvChoice(null, detailed ? "Назад към обобщението" : "Последни събития и подробности", null, 0, () -> {
             tvDialogClose(); journalDialog(summary, last, snaps, !detailed);
         }), lpTopW(MP, u(56), u(14)));
-        card.addView(tvChoice(null, "Затвори", null, 1, new Runnable() {
-            @Override
-            public void run() {
-                tvDialogClose();
-            }
-        }), lpTopW(MP, u(62), u(14)));
+        View close = tvChoice(null, "Затвори", null, 1, this::tvDialogClose);
+        card.addView(close, lpTopW(MP, u(62), u(14)));
         card.addView(tvChoice(null, "Изчисти дневника", null, 2, new Runnable() {
             @Override
             public void run() {
@@ -1189,7 +1116,7 @@ public class MainActivity extends Activity {
                 Toast.makeText(MainActivity.this, "Дневникът е изчистен.", Toast.LENGTH_SHORT).show();
             }
         }), lpTopW(MP, u(62), u(10)));
-        tvDialogShow(card, 900, sv);
+        tvDialogShow(card, 900, text.isFocusable() ? text : close);
     }
 
     // ---------- Запис на неочаквано затваряне ----------
@@ -1245,18 +1172,6 @@ public class MainActivity extends Activity {
     private void useDefaultSites() {
         sites.clear();
         for (String[] s : DEFAULT_SITES) sites.add(s);
-    }
-
-    private static byte[] readBytes(InputStream in, int limit) throws java.io.IOException {
-        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(32 * 1024);
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = in.read(buf)) > 0) {
-            bo.write(buf, 0, n);
-            if (bo.size() > limit) break;
-        }
-        in.close();
-        return bo.toByteArray();
     }
 
     private static String readAll(InputStream in) throws java.io.IOException {
@@ -1353,10 +1268,6 @@ public class MainActivity extends Activity {
         return h == null ? url : stripWww(h);
     }
 
-    private static int badgeColor(String name) {
-        return BADGES[(name.hashCode() & 0x7fffffff) % BADGES.length];
-    }
-
     private static String initial(String name) {
         return name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(Locale.ROOT);
     }
@@ -1386,63 +1297,22 @@ public class MainActivity extends Activity {
         return row;
     }
 
-    private LinearLayout.LayoutParams rowLp() {
-        return new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    }
-
-    private LinearLayout.LayoutParams cellLp() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        lp.setMargins(dp(8), dp(8), dp(8), dp(8));
-        return lp;
-    }
-
     // ---------- Нов вид: мерна единица, шрифтове, иконки ----------
 
     // Макетът е чертан на 1600x900 "единици". U са пикселите за една единица, така че
     // менюто изглежда еднакво на всеки телевизор (720p, 1080p, 4K).
     private float U = 1f;
-    private Typeface tfCondBold = Typeface.DEFAULT_BOLD;
-    private Typeface tfCond = Typeface.DEFAULT;
-    private Typeface tfMedium = Typeface.DEFAULT;
-
-    private static final int C_BG_TOP = TvTheme.BACKGROUND_TOP;
-    private static final int C_BG_BOTTOM = TvTheme.BACKGROUND;
-    private static final int C_PANEL = TvTheme.SURFACE;
-    private static final int C_PANEL_LINE = TvTheme.OUTLINE;
-    private static final int C_PANEL_FOCUS = TvTheme.SURFACE_ALT;
-    private static final int C_ICON_BG = TvTheme.SURFACE_ALT;
-    private static final int C_ICON_FG = TvTheme.TEXT;
-    private static final int C_GREEN_BG = 0xFF12382F;
-    private static final int C_GREEN_FG = 0xFF6EE7B7;
-    private static final int C_AMBER_BG = 0xFF4A3512;
-    private static final int C_AMBER_FG = 0xFFFBBF24;
-    private static final int C_RED_BG = 0xFF4A1D2C;
-    private static final int C_RED_FG = 0xFFFDA4AF;
-    private static final int TILES_PER_ROW = 6;
-
-    // Цветове на плочките по вид: телевизия (сини), филми (розови и лилави), радио (кехлибарени).
-    private static final int[][][] PALS = {
-            {{0xFF2563EB, 0xFF1E3A8A}, {0xFF0EA5E9, 0xFF0B4A73}, {0xFF6366F1, 0xFF312E81},
-                    {0xFF3B82F6, 0xFF1E40AF}},
-            {{0xFFF43F5E, 0xFF881337}, {0xFFD946EF, 0xFF701A75}, {0xFFFB923C, 0xFF9A3412},
-                    {0xFF14B8A6, 0xFF115E59}, {0xFF8B5CF6, 0xFF4C1D95}, {0xFFEC4899, 0xFF831843},
-                    {0xFFEF4444, 0xFF7F1D1D}},
-            {{0xFFF59E0B, 0xFF92400E}, {0xFFEAB308, 0xFF713F12}, {0xFFF97316, 0xFF7C2D12}},
-            {{0xFF6366F1, 0xFF312E81}, {0xFF14B8A6, 0xFF115E59}, {0xFFF43F5E, 0xFF881337},
-                    {0xFFF59E0B, 0xFF92400E}, {0xFF8B5CF6, 0xFF4C1D95}},
-    };
+    private final Typeface tfCondBold = TvTheme.font(true), tfMedium = TvTheme.font(false);
 
     private static final int IC_CHIP = 0, IC_DB = 1, IC_MOON = 2, IC_CHECK = 3, IC_PLAY = 4,
             IC_CLOCK = 5, IC_REFRESH = 6, IC_TRASH = 7, IC_SPARK = 8, IC_PULSE = 9, IC_POWER = 10,
             IC_TV = 11, IC_FILM = 12, IC_RADIO = 13, IC_SEARCH = 14, IC_MONITOR = 15,
             IC_CURSOR = 16, IC_BARS = 17, IC_SHIELD = 18, IC_DOWN = 19, IC_SLIDERS = 20,
-            IC_STAR = 21, IC_GRID = 22, IC_DICE = 23, IC_PLUS = 24, IC_HOME = 25;
+            IC_STAR = 21, IC_GRID = 22, IC_DICE = 23, IC_PLUS = 24, IC_HOME = 25, IC_PAUSE = 26, IC_PREVIOUS = 27, IC_NEXT = 28;
 
     // Иконка, нарисувана с няколко линии (без файлове). Координатите са на мрежа 24x24.
     private static class IconView extends View {
-        private final int kind;
+        private int kind;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
         private final Path path2 = new Path();
@@ -1457,6 +1327,8 @@ public class MainActivity extends Activity {
             p.setStrokeCap(Paint.Cap.ROUND);
             p.setStrokeJoin(Paint.Join.ROUND);
         }
+
+        void show(int value) { if (kind != value) { kind = value; invalidate(); } }
 
         private void line(Canvas c, float x1, float y1, float x2, float y2) {
             c.drawLine(x1, y1, x2, y2, p);
@@ -1629,6 +1501,20 @@ public class MainActivity extends Activity {
                     c.drawCircle(15, 15, 1.3f, p);
                     p.setStyle(Paint.Style.STROKE);
                     break;
+                case IC_PAUSE:
+                    p.setStrokeWidth(4f);
+                    line(c, 8, 6, 8, 18);
+                    line(c, 16, 6, 16, 18);
+                    p.setStrokeWidth(2f);
+                    break;
+                case IC_PREVIOUS:
+                case IC_NEXT:
+                    if (kind == IC_PREVIOUS) c.scale(-1, 1, 12, 12);
+                    p.setStyle(Paint.Style.FILL_AND_STROKE);
+                    poly(c, true, 5.5f, 5.5f, 5.5f, 18.5f, 15.5f, 12);
+                    p.setStyle(Paint.Style.STROKE);
+                    line(c, 19, 5.5f, 19, 18.5f);
+                    break;
                 case IC_PLUS:
                     line(c, 12, 5, 12, 19);
                     line(c, 5, 12, 19, 12);
@@ -1666,99 +1552,8 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    private static int darker(int c, float f) {
-        int r = Math.round(((c >> 16) & 0xFF) * f);
-        int g = Math.round(((c >> 8) & 0xFF) * f);
-        int b = Math.round((c & 0xFF) * f);
-        return 0xFF000000 | (r << 16) | (g << 8) | b;
-    }
-
-    private GradientDrawable pageBg() {
-        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{C_BG_TOP, C_BG_BOTTOM});
-    }
-
-    private GradientDrawable panelBg(float radiusUnits) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(C_PANEL);
-        g.setCornerRadius(u(radiusUnits));
-        g.setStroke(Math.max(1, u(1)), C_PANEL_LINE);
-        return g;
-    }
-
-    // Фон със състояние: на фокус получава бяла рамка. normalStroke 0 = без рамка.
-    private StateListDrawable stateBg(int normalColor, int focusColor, int strokeColor,
-                                      int radiusPx, int normalStroke) {
-        GradientDrawable normal = new GradientDrawable();
-        normal.setColor(normalColor);
-        normal.setCornerRadius(radiusPx);
-        if (normalStroke != 0) normal.setStroke(Math.max(1, u(1)), normalStroke);
-        GradientDrawable focused = new GradientDrawable();
-        focused.setColor(focusColor);
-        focused.setCornerRadius(radiusPx);
-        focused.setStroke(u(2), TvTheme.FOCUS);
-        StateListDrawable sl = new StateListDrawable();
-        sl.addState(new int[]{android.R.attr.state_focused}, focused);
-        sl.addState(new int[]{}, normal);
-        return sl;
-    }
-
-    private StateListDrawable gradBg(int[] colors, float radiusUnits, float strokeUnits) {
-        GradientDrawable n = new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
-        n.setCornerRadius(u(radiusUnits));
-        GradientDrawable f = new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
-        f.setCornerRadius(u(radiusUnits));
-        f.setStroke(u(strokeUnits), Color.WHITE);
-        StateListDrawable sl = new StateListDrawable();
-        sl.addState(new int[]{android.R.attr.state_focused}, f);
-        sl.addState(new int[]{}, n);
-        return sl;
-    }
-
-    // Плочките и панелите се уголемяват на фокус и се показват над съседите си.
-    private final View.OnFocusChangeListener tileFocus = new View.OnFocusChangeListener() {
-        @Override
-        public void onFocusChange(View v, boolean has) {
-            float k = v.getTag(R_SCALE) instanceof Float ? (Float) v.getTag(R_SCALE) : 1.07f;
-            v.animate().scaleX(has ? k : 1f).scaleY(has ? k : 1f).setDuration(120).start();
-            v.setTranslationZ(has ? 12 * U : 0f);
-        }
-    };
-    private static final int R_SCALE = 0x7f0b0001; // ключ за таг (произволно число, не ресурс)
-
-    private View iconCircle(int kind, int bg, int fg, float sizeUnits) {
-        FrameLayout f = new FrameLayout(this);
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(bg);
-        f.setBackground(g);
-        int s = u(sizeUnits * 0.56f);
-        f.addView(new IconView(this, kind, fg), new FrameLayout.LayoutParams(s, s, Gravity.CENTER));
-        return f;
-    }
-
     private LinearLayout.LayoutParams lp(int w, int h) {
         return new LinearLayout.LayoutParams(w, h);
-    }
-
-    // Поле за състояние: икона, надпис и стойност.
-    private LinearLayout capsule(int kind, int iconBg, int iconFg, String label, String value) {
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.HORIZONTAL);
-        c.setGravity(Gravity.CENTER_VERTICAL);
-        c.setPadding(u(12), 0, u(18), 0);
-        c.setBackground(panelBg(32));
-        LinearLayout.LayoutParams ilp = lp(u(40), u(40));
-        ilp.rightMargin = u(12);
-        c.addView(iconCircle(kind, iconBg, iconFg, 40), ilp);
-        LinearLayout tx = new LinearLayout(this);
-        tx.setOrientation(LinearLayout.VERTICAL);
-        tx.addView(text(label, 14, C_MUTED, tfMedium, true));
-        TextView v = text(value, 18, Color.WHITE, Typeface.DEFAULT_BOLD, true);
-        tx.addView(v);
-        c.addView(tx);
-        c.setTag(v);
-        return c;
     }
 
     private String freeMemText() {
@@ -1774,108 +1569,11 @@ public class MainActivity extends Activity {
 
     private TextView capCache;
     private boolean versionOk;
-    private View heroView;
     private View firstTile;
-
-    private View buildHeader() {
-        LinearLayout h = new LinearLayout(this);
-        h.setOrientation(LinearLayout.HORIZONTAL);
-        h.setGravity(Gravity.CENTER_VERTICAL);
-
-        FrameLayout logo = new FrameLayout(this);
-        GradientDrawable lg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF38BDF8, 0xFFFB7185});
-        lg.setCornerRadius(u(15));
-        logo.setBackground(lg);
-        int ls = u(26);
-        logo.addView(new IconView(this, IC_PLAY, 0xFF0A0E1A),
-                new FrameLayout.LayoutParams(ls, ls, Gravity.CENTER));
-        LinearLayout.LayoutParams llp = lp(u(52), u(52));
-        llp.rightMargin = u(14);
-        h.addView(logo, llp);
-        h.addView(text("ТВ Сайтове", 32, Color.WHITE, tfCondBold, true));
-
-        LinearLayout caps = new LinearLayout(this);
-        caps.setOrientation(LinearLayout.HORIZONTAL);
-        caps.setGravity(Gravity.CENTER);
-        caps.setClipChildren(false);
-        LinearLayout.LayoutParams gap = lp(ViewGroup.LayoutParams.WRAP_CONTENT, u(64));
-        gap.leftMargin = u(12);
-
-        caps.addView(capsule(IC_CHIP, C_ICON_BG, C_ICON_FG, "Свободна памет", freeMemText()),
-                lp(ViewGroup.LayoutParams.WRAP_CONTENT, u(64)));
-        LinearLayout cache = capsule(IC_DB, C_ICON_BG, C_ICON_FG, "Кеш",
-                cacheSizeText != null ? cacheSizeText : "...");
-        capCache = (TextView) cache.getTag();
-        caps.addView(cache, gap);
-        caps.addView(capsule(IC_MOON, sleepAt != 0 ? C_AMBER_BG : C_ICON_BG,
-                sleepAt != 0 ? C_AMBER_FG : C_ICON_FG, "Таймер",
-                sleepAt != 0 ? "Остават " + sleepLabel().toLowerCase(Locale.ROOT) : "Изключен"), gap);
-
-        LinearLayout ver;
-        if (updateAvail > installedCode()) {
-            final int uv = updateAvail;
-            final String uurl = updateUrl;
-            ver = capsule(IC_DOWN, C_AMBER_BG, C_AMBER_FG, "Има нова версия", "2." + uv + " · Обнови");
-            ver.setFocusable(true);
-            ver.setClickable(true);
-            ver.setBackground(stateBg(0xFF3B2A0A, 0xFF4A3512, Color.WHITE, u(32), C_AMBER_FG));
-            ver.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    askUpdate(uv, uurl);
-                }
-            });
-            ver.setOnFocusChangeListener(focusAnim);
-        } else {
-            ver = capsule(IC_CHECK, C_GREEN_BG, C_GREEN_FG, "Версия " + installedName(),
-                    versionOk ? "Актуална" : "Инсталирана");
-        }
-        caps.addView(ver, gap);
-        LinearLayout.LayoutParams caplp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        h.addView(caps, caplp);
-
-        LinearLayout when = new LinearLayout(this);
-        when.setOrientation(LinearLayout.VERTICAL);
-        when.setGravity(Gravity.END);
-        TextClock clock = new TextClock(this);
-        clock.setFormat24Hour("HH:mm");
-        clock.setFormat12Hour("HH:mm");
-        clock.setTextColor(Color.WHITE);
-        ts(clock, 56);
-        clock.setTypeface(tfCond);
-        clock.setGravity(Gravity.END);
-        clock.setIncludeFontPadding(false);
-        when.addView(clock);
-        TextView date = text(dateLabel(), 15, C_MUTED, tfMedium, true);
-        date.setGravity(Gravity.END);
-        when.addView(date);
-        h.addView(when);
-        return h;
-    }
 
     // Само заглавната лента се прави наново (например когато се намери нова версия).
     private void refreshHeader() {
         if (appBar != null) appBar.setSection(appSection);
-    }
-
-    private static String dateLabel() {
-        java.util.Calendar c = java.util.Calendar.getInstance();
-        return BG_DAYS[c.get(java.util.Calendar.DAY_OF_WEEK) - 1] + ", "
-                + c.get(java.util.Calendar.DAY_OF_MONTH) + " "
-                + BG_MONTHS[c.get(java.util.Calendar.MONTH)];
-    }
-
-    private static String timeAgo(long ts) {
-        if (ts <= 0) return "";
-        long m = (System.currentTimeMillis() - ts) / 60000L;
-        if (m < 1) return "току-що";
-        if (m < 60) return "преди " + m + " мин";
-        long h = m / 60;
-        if (h < 24) return h == 1 ? "преди 1 час" : "преди " + h + " часа";
-        long d = h / 24;
-        return d == 1 ? "вчера" : "преди " + d + " дни";
     }
 
     // ---------- Цветове и икони по вид сайтове ----------
@@ -1892,376 +1590,78 @@ public class MainActivity extends Activity {
         return (s.length > 3 && !s[3].isEmpty()) ? s[3] : "Сайтове";
     }
 
-    private static int famIcon(int fam) {
-        return fam == 0 ? IC_TV : fam == 1 ? IC_FILM : fam == 2 ? IC_RADIO : IC_PLAY;
-    }
-
-    private static int famBg(int fam) {
-        return fam == 0 ? 0xFF0C3550 : fam == 1 ? C_RED_BG : fam == 2 ? C_AMBER_BG : 0xFF2A2250;
-    }
-
-    private static int famFg(int fam) {
-        return fam == 0 ? 0xFF38BDF8 : fam == 1 ? 0xFFFB7185 : fam == 2 ? C_AMBER_FG : 0xFFA78BFA;
-    }
-
-    // Двата цвята на плочката на сайта: според вида и мястото му в групата.
-    private int[] siteColors(String[] site) {
-        String g = groupOf(site);
-        int fam = family(g);
-        int idx = 0;
-        for (String[] s : sites) {
-            if (s == site) break;
-            if (groupOf(s).equals(g)) idx++;
-        }
-        int[][] pal = PALS[fam];
-        return pal[idx % pal.length];
-    }
-
-    private int[] colorsByName(String name) {
-        for (String[] s : sites) {
-            if (s[0].equals(name)) return siteColors(s);
-        }
-        int[][] pal = PALS[3];
-        return pal[(name.hashCode() & 0x7fffffff) % pal.length];
-    }
-
     // ---------- Плочки, панели и бутони ----------
 
-    // Квадратче с иконата на сайта; докато я няма, показва буква.
-    private View makeIconTile(String host, int bgColor, int letterColor, String letter,
-                              int sizePx, int radiusPx) {
-        final FrameLayout tile = new FrameLayout(this);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(bgColor);
-        bg.setCornerRadius(radiusPx);
-        tile.setBackground(bg);
+    // Иконата на сайт: от паметта, от файл или от мрежата. Докато я няма, връща null, а waiter
+    // се рисува пак, когато дойде. Сваля се веднъж и се пази във файловете на приложението (не в кеша).
+    private final HashMap<String, ArrayList<View>> iconWaiters = new HashMap<>();
+    private final HashMap<String, Long> iconMissing = new HashMap<>(); // кога не е дошла
+    private static final ThreadPoolExecutor SITE_NET = new ThreadPoolExecutor(3, 3, 20, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), lowPriority("tvs-sites"));
+    static { SITE_NET.allowCoreThreadTimeOut(true); }
 
-        final TextView t = new TextView(this);
-        t.setText(letter);
-        t.setTextColor(letterColor);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, sizePx * 0.58f);
-        t.setTypeface(tfCondBold);
-        t.setGravity(Gravity.CENTER);
-        t.setIncludeFontPadding(false);
-        tile.addView(t, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        final ImageView iv = new ImageView(this);
-        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        int pad = Math.round(sizePx * 0.14f);
-        iv.setPadding(pad, pad, pad, pad);
-        iv.setVisibility(View.GONE);
-        tile.addView(iv, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        if (host != null) loadIcon(host, tile, iv, t, radiusPx);
-        return tile;
-    }
-
-    private void showIcon(FrameLayout tile, ImageView iv, TextView letter, Bitmap bmp, int radiusPx) {
-        GradientDrawable white = new GradientDrawable();
-        white.setColor(0xFFF1F5FF);
-        white.setCornerRadius(radiusPx);
-        tile.setBackground(white);
-        iv.setImageBitmap(bmp);
-        iv.setVisibility(View.VISIBLE);
-        letter.setVisibility(View.GONE);
-    }
-
-    // Иконата се сваля веднъж и се пази във файловете на приложението (не в кеша).
-    // Веднъж прочетена от диска, остава в паметта (няколко малки картинки), за да не се
-    // чете наново при всяко отваряне на менюто.
-    private void loadIcon(final String host, final FrameLayout tile, final ImageView iv,
-                          final TextView letter, final int radiusPx) {
+    private Bitmap siteIcon(final String host, View waiter) {
         Bitmap hit = ICONS.get(host);
-        if (hit != null) {
-            showIcon(tile, iv, letter, hit, radiusPx);
-            return;
+        if (hit != null) return hit;
+        Long failed = iconMissing.get(host);
+        if (failed != null && SystemClock.uptimeMillis() - failed < 5 * 60000) return null;
+        ArrayList<View> waiting = iconWaiters.get(host);
+        if (waiting != null) {
+            if (!waiting.contains(waiter)) waiting.add(waiter);
+            return null;
         }
-        final File f = new File(new File(getFilesDir(), "icons"), host + ".png");
-        if (f.exists()) {
-            Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath());
-            if (b != null) {
-                ICONS.put(host, b);
-                showIcon(tile, iv, letter, b, radiusPx);
-                return;
-            }
-        }
-        synchronized (iconBusy) {
-            if (!iconBusy.add(host)) return;
-        }
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                Bitmap bmp = null;
-                try {
-                    HttpURLConnection c = (HttpURLConnection) new URL(
-                            "https://www.google.com/s2/favicons?domain=" + host + "&sz=128")
-                            .openConnection();
-                    c.setConnectTimeout(8000);
-                    c.setReadTimeout(8000);
-                    if (c.getResponseCode() == 200) {
-                        InputStream in = c.getInputStream();
-                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-                        byte[] buf = new byte[4096];
-                        int n;
-                        while ((n = in.read(buf)) > 0 && bo.size() < 400000) bo.write(buf, 0, n);
-                        in.close();
-                        byte[] data = bo.toByteArray();
-                        bmp = BitmapFactory.decodeByteArray(data, 0, data.length);
-                        if (bmp != null) {
-                            f.getParentFile().mkdirs();
-                            FileOutputStream fo = new FileOutputStream(f);
-                            fo.write(data);
-                            fo.close();
-                        }
-                    }
-                } catch (Exception ignored) {
-                }
-                final Bitmap result = bmp;
-                if (result != null) {
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (isFinishing()) return;
-                            ICONS.put(host, result);
-                            showIcon(tile, iv, letter, result, radiusPx);
-                        }
-                    });
-                }
-            }
-        }).start();
-    }
-
-    // Голяма цветна плочка на сайт.
-    private View makeSiteTile(final String[] site, final Runnable action) {
-        int[] col = siteColors(site);
-        FrameLayout t = new FrameLayout(this);
-        t.setFocusable(true);
-        t.setClickable(true);
-        t.setBackground(gradBg(new int[]{col[0], col[1]}, 22, 4));
-
-        TextView wm = text(initial(site[0]), 130, 0x29FFFFFF, tfCondBold, false);
-        wm.setIncludeFontPadding(false);
-        FrameLayout.LayoutParams wlp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.END);
-        wlp.topMargin = -u(22);
-        wlp.rightMargin = u(6);
-        t.addView(wm, wlp);
-
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(u(36), u(36),
-                Gravity.TOP | Gravity.START);
-        clp.leftMargin = u(16);
-        clp.topMargin = u(14);
-        t.addView(makeIconTile(hostOf(site[1]), 0xFFF1F5FF, col[1], initial(site[0]),
-                u(36), u(10)), clp);
-
-        LinearLayout tx = new LinearLayout(this);
-        tx.setOrientation(LinearLayout.VERTICAL);
-        tx.addView(text(site[0], 20, Color.WHITE, Typeface.DEFAULT_BOLD, true));
-        tx.addView(text(hostOf(site[1]), 14, 0xDDFFFFFF, tfMedium, true));
-        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.START);
-        tlp.leftMargin = u(16);
-        tlp.rightMargin = u(12);
-        tlp.bottomMargin = u(12);
-        t.addView(tx, tlp);
-
-        t.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                action.run();
-            }
-        });
-        t.setOnFocusChangeListener(tileFocus);
-        if (firstTile == null) firstTile = t;
-        return t;
-    }
-
-    // Ред: икона на вида, име, брой сайтове и плочки (по TILES_PER_ROW на ред).
-    private View makeLane(String group, ArrayList<String[]> list) {
-        int fam = family(group);
-        LinearLayout lane = new LinearLayout(this);
-        lane.setOrientation(LinearLayout.HORIZONTAL);
-        lane.setClipChildren(false);
-
-        LinearLayout lab = new LinearLayout(this);
-        lab.setOrientation(LinearLayout.HORIZONTAL);
-        lab.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams ilp = lp(u(56), u(56));
-        ilp.rightMargin = u(14);
-        lab.addView(iconCircle(famIcon(fam), famBg(fam), famFg(fam), 56), ilp);
-        LinearLayout nt = new LinearLayout(this);
-        nt.setOrientation(LinearLayout.VERTICAL);
-        nt.addView(text(group, 27, Color.WHITE, tfCondBold, true));
-        int n = list.size();
-        nt.addView(text(n + (n == 1 ? " сайт" : " сайта"), 15, C_MUTED, tfMedium, true));
-        lab.addView(nt);
-        lane.addView(lab, lp(u(220), u(112)));
-
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setClipChildren(false);
-        for (int i = 0; i < list.size(); i += TILES_PER_ROW) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setClipChildren(false);
-            for (int k = 0; k < TILES_PER_ROW; k++) {
-                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, u(112), 1f);
-                tlp.leftMargin = u(16);
-                if (i + k < list.size()) {
-                    final String[] site = list.get(i + k);
-                    row.addView(makeSiteTile(site, new Runnable() {
-                        @Override
-                        public void run() {
-                            openSite(site);
-                        }
-                    }), tlp);
-                } else {
-                    row.addView(new View(this), tlp);
-                }
-            }
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) rlp.topMargin = u(14);
-            col.addView(row, rlp);
-        }
-        lane.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        return lane;
-    }
-
-    // Голямата карта "Продължи гледане".
-    private View makeHero(final String[] site, String label, String sub) {
-        int[] col = siteColors(site);
-        FrameLayout card = new FrameLayout(this);
-        card.setFocusable(true);
-        card.setClickable(true);
-        card.setMinimumHeight(u(214));
-        card.setBackground(gradBg(new int[]{col[0], col[1], darker(col[1], 0.7f)}, 30, 4));
-
-        TextView wm = text(initial(site[0]), 360, 0x1FFFFFFF, tfCondBold, false);
-        wm.setIncludeFontPadding(false);
-        FrameLayout.LayoutParams wlp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.END);
-        wlp.topMargin = -u(60);
-        wlp.rightMargin = u(10);
-        card.addView(wm, wlp);
-
-        LinearLayout body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(u(36), u(30), u(36), u(30));
-
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams chlp = lp(u(56), u(56));
-        chlp.rightMargin = u(14);
-        top.addView(makeIconTile(hostOf(site[1]), 0xFFF1F5FF, col[1], initial(site[0]),
-                u(56), u(16)), chlp);
-        top.addView(text(label, 18, 0xFFE6F2FB, tfMedium, true));
-        body.addView(top);
-
-        body.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
-
-        LinearLayout bottom = new LinearLayout(this);
-        bottom.setOrientation(LinearLayout.HORIZONTAL);
-        bottom.setGravity(Gravity.BOTTOM);
-        LinearLayout tx = new LinearLayout(this);
-        tx.setOrientation(LinearLayout.VERTICAL);
-        tx.addView(text(site[0], 54, Color.WHITE, tfCondBold, true));
-        TextView st = text(sub, 19, 0xFFE6F2FB, tfMedium, true);
-        st.setPadding(0, u(6), 0, 0);
-        tx.addView(st);
-        bottom.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        LinearLayout pill = new LinearLayout(this);
-        pill.setOrientation(LinearLayout.HORIZONTAL);
-        pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setPadding(u(24), 0, u(30), 0);
-        GradientDrawable pb = new GradientDrawable();
-        pb.setColor(Color.WHITE);
-        pb.setCornerRadius(u(30));
-        pill.setBackground(pb);
-        int ink = darker(col[1], 0.55f);
-        LinearLayout.LayoutParams plp = lp(u(24), u(24));
-        plp.rightMargin = u(10);
-        pill.addView(new IconView(this, IC_PLAY, ink), plp);
-        pill.addView(text("Продължи", 21, ink, Typeface.DEFAULT_BOLD, true));
-        bottom.addView(pill, lp(ViewGroup.LayoutParams.WRAP_CONTENT, u(60)));
-        body.addView(bottom);
-
-        card.addView(body, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        card.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openSite(site);
-            }
-        });
-        card.setTag(R_SCALE, 1.02f);
-        card.setOnFocusChangeListener(tileFocus);
-        return card;
-    }
-
-    // Панел "Последни страници".
-    private View makeRecentPanel(ArrayList<String[]> recent) {
-        LinearLayout p = new LinearLayout(this);
-        p.setOrientation(LinearLayout.VERTICAL);
-        p.setPadding(u(20), u(16), u(20), u(10));
-        p.setBackground(panelBg(30));
-        p.setClipChildren(false);
-
-        LinearLayout title = new LinearLayout(this);
-        title.setOrientation(LinearLayout.HORIZONTAL);
-        title.setGravity(Gravity.CENTER_VERTICAL);
-        title.setPadding(u(8), 0, u(8), u(6));
-        LinearLayout.LayoutParams iclp = lp(u(22), u(22));
-        iclp.rightMargin = u(10);
-        title.addView(new IconView(this, IC_CLOCK, C_MUTED), iclp);
-        title.addView(text("Последни страници", 18, Color.WHITE, Typeface.DEFAULT_BOLD, true));
-        p.addView(title);
-
-        if (recent.isEmpty()) {
-            TextView e = text("Още няма страници. Тук ще се появят филмите и каналите, които гледаш.",
-                    16, C_MUTED, tfMedium, false);
-            e.setPadding(u(8), u(10), u(8), 0);
-            p.addView(e);
-            return p;
-        }
-        for (final String[] rec : recent) {
-            int[] col = colorsByName(rec[2]);
-            LinearLayout r = new LinearLayout(this);
-            r.setOrientation(LinearLayout.HORIZONTAL);
-            r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPadding(u(8), u(4), u(8), u(4));
-            r.setMinimumHeight(u(48));
-            r.setFocusable(true);
-            r.setClickable(true);
-            r.setBackground(stateBg(0, C_PANEL_FOCUS, Color.WHITE, u(16), 0));
-            LinearLayout.LayoutParams cl = lp(u(38), u(38));
-            cl.rightMargin = u(14);
-            r.addView(makeIconTile(hostOf(rec[1]), 0xFFF1F5FF, col[1], initial(rec[2]),
-                    u(38), u(11)), cl);
-            LinearLayout tx = new LinearLayout(this);
-            tx.setOrientation(LinearLayout.VERTICAL);
-            tx.addView(text(rec[0], 18, Color.WHITE, tfMedium, true));
-            String when = timeAgo(parseLong(rec[3]));
-            tx.addView(text(when.isEmpty() ? rec[2] : rec[2] + " · " + when, 14, C_MUTED,
-                    tfMedium, true));
-            r.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            r.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    openRecent(rec);
-                }
+        iconWaiters.put(host, new ArrayList<>(Collections.singletonList(waiter)));
+        SITE_NET.execute(() -> {
+            final Bitmap icon = readSiteIcon(host);
+            ui.post(() -> {
+                ArrayList<View> views = iconWaiters.remove(host);
+                if (icon == null) { iconMissing.put(host, SystemClock.uptimeMillis()); return; }
+                ICONS.put(host, icon);
+                if (views != null) for (View v : views) v.invalidate();
             });
-            r.setOnFocusChangeListener(focusAnim);
-            p.addView(r);
+        });
+        return null;
+    }
+
+    private Bitmap readSiteIcon(String host) {
+        File file = new File(new File(getFilesDir(), "icons"), host + ".png");
+        try {
+            Bitmap saved = file.exists() ? BitmapFactory.decodeFile(file.getAbsolutePath()) : null;
+            if (saved != null) return saved;
+            byte[] data = siteBytes("https://www.google.com/s2/favicons?domain=" + Uri.encode(host) + "&sz=128", 400000);
+            Bitmap icon = BitmapFactory.decodeByteArray(data, 0, data.length);
+            if (icon != null) {
+                file.getParentFile().mkdirs();
+                try (FileOutputStream out = new FileOutputStream(file)) { out.write(data); }
+            }
+            return icon;
+        } catch (Exception | OutOfMemoryError e) {
+            return null;
         }
-        return p;
+    }
+
+    // Малък отговор от мрежата; само от фонова нишка.
+    private static byte[] siteBytes(String address, int limit) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
+        try {
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            c.setRequestProperty("User-Agent", "TVSites");
+            if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
+            java.io.ByteArrayOutputStream result = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int n;
+            try (InputStream in = c.getInputStream()) { while ((n = in.read(buffer)) > 0 && result.size() < limit) result.write(buffer, 0, n); }
+            return result.toByteArray();
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    // Рисува картите на радиостанциите и на сайтовете.
+    private ModuleBrowser tiles;
+    private ModuleBrowser tiles() {
+        if (tiles == null) tiles = new ModuleBrowser(this::siteIcon);
+        return tiles;
     }
 
     private static long parseLong(String s) {
@@ -2270,69 +1670,6 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             return 0;
         }
-    }
-
-    // Голям бутон на дъното: икона, заглавие и поясняваща линия. Тагът пази TextView-то с линията.
-    private LinearLayout dockButton(int kind, boolean danger, String title, String sub,
-                                    final Runnable action) {
-        LinearLayout b = new LinearLayout(this);
-        b.setOrientation(LinearLayout.HORIZONTAL);
-        b.setGravity(Gravity.CENTER_VERTICAL);
-        b.setPadding(u(14), 0, u(18), 0);
-        b.setFocusable(true);
-        b.setClickable(true);
-        b.setBackground(danger
-                ? stateBg(0xFF2A1520, 0xFF3A1D2A, Color.WHITE, u(24), 0xFF5A2438)
-                : stateBg(C_PANEL, C_PANEL_FOCUS, Color.WHITE, u(24), C_PANEL_LINE));
-        LinearLayout.LayoutParams ilp = lp(u(44), u(44));
-        ilp.rightMargin = u(14);
-        b.addView(iconCircle(kind, danger ? C_RED_BG : C_ICON_BG, danger ? C_RED_FG : C_ICON_FG, 44),
-                ilp);
-        LinearLayout tx = new LinearLayout(this);
-        tx.setOrientation(LinearLayout.VERTICAL);
-        tx.addView(text(title, 19, danger ? 0xFFFECDD3 : Color.WHITE, Typeface.DEFAULT_BOLD, true));
-        TextView s = text(sub, 14, danger ? C_RED_FG : C_MUTED, tfMedium, true);
-        tx.addView(s);
-        b.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        b.setTag(s);
-        b.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                action.run();
-            }
-        });
-        b.setTag(R_SCALE, 1.04f);
-        b.setOnFocusChangeListener(tileFocus);
-        return b;
-    }
-
-    // Старият прост бутон остава за прозореца за въвеждане на текст.
-    private StateListDrawable stateBg(int normalColor, int focusColor, int strokeColor, int radiusDp) {
-        return stateBg(normalColor, focusColor, strokeColor, radiusDp, 0);
-    }
-
-    private View makeButton(String text, boolean danger, final Runnable action) {
-        TextView b = new TextView(this);
-        b.setText(text);
-        b.setTextColor(danger ? 0xFFFCA5A5 : 0xFFE3E8F8);
-        b.setTextSize(17);
-        b.setGravity(Gravity.CENTER);
-        b.setSingleLine(true);
-        b.setEllipsize(TextUtils.TruncateAt.END);
-        b.setPadding(dp(14), dp(15), dp(14), dp(15));
-        b.setFocusable(true);
-        b.setClickable(true);
-        b.setBackground(danger
-                ? stateBg(0xFF24161B, 0xFF3A1D2A, C_DANGER, dp(26))
-                : stateBg(C_PANEL, C_PANEL_FOCUS, Color.WHITE, dp(26)));
-        b.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                action.run();
-            }
-        });
-        b.setOnFocusChangeListener(focusAnim);
-        return b;
     }
 
     private TextView cacheSub;
@@ -2355,118 +1692,186 @@ public class MainActivity extends Activity {
     private MovieResolver movieResolver;
     private MovieSitePlayer movieSitePlayer;
     private boolean movieOriginal,movieUseSite;
-    private AlertDialog movieCaptionsDialog;
     private MovieResolver.Stream movieStream;
     private FrameLayout movieLoading;
     private TextView movieLoadingInfo;
     private long movieDeadline;
-    private AlertDialog movieDetailDialog;
     private androidx.media3.ui.SubtitleView movieSubtitles;
 
-    private void fillMoviesPage(){
-        if(movieStore==null)movieStore=new MovieStore(this,this::movieCatalogChanged);
-        if(movieHistory==null)movieHistory=new MovieHistory(prefs);
-        movieBrowser=new MovieBrowser(this,U,movieState,new MovieBrowser.Actions(){
-            @Override public void fetch(boolean more){movieStore.request(movieState.query,movieState.language,movieState.genre,movieState.kind,movieState.year,more);}
-            @Override public void open(MovieCatalog.Movie movie){movieDetails(movie);}
+    private void movieInit() {
+        if (movieStore == null) movieStore = new MovieStore(this, this::movieCatalogChanged);
+        if (movieHistory == null) movieHistory = new MovieHistory(prefs);
+    }
+
+    private void fillMoviesPage() {
+        movieInit();
+        menu.setPadding(0, u(98), 0, u(30));
+        int height = root.getHeight() > 0 ? root.getHeight() : getResources().getDisplayMetrics().heightPixels;
+        movieBrowser = new MovieBrowser(this, U, height - u(98 + 72 + 30), movieState, movieStore, movieHistory, new MovieBrowser.Actions() {
+            @Override public void open(MovieCatalog.Movie movie, int language) { movieDetails(movie, language); }
+            @Override public void hold(MovieHistory.Recent recent) { movieRecentOptions(recent); }
+            @Override public void choose(String title, List<String> labels, int selected, MovieBrowser.Pick pick) { tvChoose(title, null, labels, selected, pick); }
+            @Override public void search(String text, MovieBrowser.Typed typed) {
+                tvAskText("Търсене", "Заглавие на филм или сериал, на български или в оригинал.", "Заглавие", text, InputType.TYPE_CLASS_TEXT, "Търси", value -> { typed.typed(value); return true; });
+            }
         });
-        menu.addView(movieBrowser,lp(MP,WC));firstTile=movieBrowser.first();
-        movieCatalogChanged();
-        if(movieStore.stale() && !movieStore.busy())movieStore.request(movieState.query,movieState.language,movieState.genre,movieState.kind,movieState.year,false);
+        menu.addView(movieBrowser, lp(MP, WC));
+        firstTile = movieBrowser.first();
     }
-    private void movieCatalogChanged(){
-        if(appSection==SECTION_MOVIES && movieBrowser!=null && movieActive==null && !isFinishing())
-            movieBrowser.update(movieStore.entries(),movieStore.status(),movieStore.busy(),movieStore.hasMore(),movieStore.genres());
+
+    private void movieCatalogChanged() {
+        if (!isFinishing() && appSection == SECTION_MOVIES && movieBrowser != null && movieActive == null) movieBrowser.refresh();
     }
-    private void movieDetails(MovieCatalog.Movie movie){
-        if(movieDetailDialog!=null)movieDetailDialog.dismiss();
-        AlertDialog waiting=new AlertDialog.Builder(this).setTitle(movie.title()).setMessage("Зареждане на описанието и версиите…")
-                .setNegativeButton("Отказ",null).create();movieDetailDialog=waiting;waiting.show();
-        movieStore.details(movie,()->{
-            if(isFinishing() || movieDetailDialog!=waiting || !waiting.isShowing() || appSection!=SECTION_MOVIES)return;
-            waiting.dismiss();movieCatalogChanged();MovieCatalog.Movie updated=movieStore.find(movie);
-            if(updated.main().series)movieChooseEpisode(updated);else movieShowDetails(updated);
-        });
-    }
-    private void movieShowDetails(MovieCatalog.Movie movie){
-        StringBuilder message=new StringBuilder();
-        if(movie.year()>0)message.append(movie.year()).append(" · ");
-        message.append(movie.languages()).append("\n").append(movie.sources.size()).append(" източника\n\n").append(movie.description());
-        boolean series=movie.main().series;org.json.JSONObject last=series?movieHistory.last(movie):null;
-        movieDetailDialog=new AlertDialog.Builder(this).setTitle(movie.title()).setMessage(message.toString())
-                .setPositiveButton(series?"Сезони и епизоди":"Гледай",(d,w)->{if(series)movieChooseEpisode(movie);else movieChooseResume(movie,movie.versions(movieState.language));})
-                .setNeutralButton(last!=null?"Продължи":"Източници",(d,w)->{if(last!=null)movieContinueSeries(movie,last);else movieChooseSource(movie);})
-                .setNegativeButton("Назад",null).create();
-        movieDetailDialog.show();movieDetailDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!movie.versions(movieState.language).isEmpty());
-    }
-    private void movieChooseEpisode(MovieCatalog.Movie movie){
-        java.util.SortedSet<Integer> seasons=MovieEpisodes.seasons(movie,movieState.language);
-        if(seasons.isEmpty()){
-            movieDetailDialog=new AlertDialog.Builder(this).setTitle(movie.title()).setMessage("Сайтът не предоставя отделен списък с епизоди. Изборът остава достъпен в оригиналния му плеър.")
-                    .setPositiveButton("Отвори плеъра",(d,w)->movieChooseSource(movie)).setNegativeButton("Назад",(d,w)->movieShowDetails(movie)).create();movieDetailDialog.show();return;
-        }
-        ArrayList<Integer> numbers=new ArrayList<>(seasons);ArrayList<String> labels=new ArrayList<>();for(int number:numbers)labels.add(MovieEpisodes.seasonLabel(number));
-        labels.add("Описание и източници");org.json.JSONObject last=movieHistory.last(movie);
-        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(movie.title()+" · Сезони").setItems(labels.toArray(new String[0]),(d,i)->{
-            if(i==numbers.size())movieShowDetails(movie);else movieLoadSeason(movie,numbers.get(i),()->movieShowEpisodes(movieStore.find(movie),numbers.get(i)));
-        }).setNegativeButton("Назад",null);
-        if(last!=null)builder.setNeutralButton("Продължи",(d,w)->movieContinueSeries(movie,last));
-        movieDetailDialog=builder.create();movieDetailDialog.show();
-    }
-    private void movieLoadSeason(MovieCatalog.Movie movie,int season,Runnable done){
-        AlertDialog waiting=new AlertDialog.Builder(this).setTitle(MovieEpisodes.seasonLabel(season)).setMessage("Зареждане на епизодите…").setNegativeButton("Отказ",null).create();movieDetailDialog=waiting;waiting.show();
-        movieStore.seasonDetails(movie,season,()->{if(isFinishing() || movieDetailDialog!=waiting || !waiting.isShowing())return;waiting.dismiss();done.run();});
-    }
-    private void movieShowEpisodes(MovieCatalog.Movie movie,int season){
-        ArrayList<MovieEpisodes.Choice> choices=new ArrayList<>();ArrayList<String> labels=new ArrayList<>();
-        for(MovieEpisodes.Choice choice:MovieEpisodes.choices(movie,movieState.language))if(choice.season==season){
-            choices.add(choice);long position=movieHistory.position(choice.movie);
-            labels.add((movieHistory.watched(choice.movie)?"✓ ":position>=30000?"▶ ":"")+choice.name+(position>=30000?" · "+movieTime(position):"")+" · "+choice.movie.sources.size()+" източника");
-        }
-        if(choices.isEmpty()){
-            movieDetailDialog=new AlertDialog.Builder(this).setTitle(MovieEpisodes.seasonLabel(season)).setMessage("Епизодите не са достъпни в момента. Може да опиташ отново или да ги избереш в плеъра на сайта.")
-                    .setPositiveButton("Опитай отново",(d,w)->movieLoadSeason(movie,season,()->movieShowEpisodes(movieStore.find(movie),season)))
-                    .setNeutralButton("Плеърът на сайта",(d,w)->movieChooseSource(movie)).setNegativeButton("Назад",(d,w)->movieChooseEpisode(movie)).create();movieDetailDialog.show();return;
-        }
-        movieDetailDialog=new AlertDialog.Builder(this).setTitle(movie.title()+" · "+MovieEpisodes.seasonLabel(season)).setItems(labels.toArray(new String[0]),(d,i)->movieChooseResume(choices.get(i).movie,choices.get(i).movie.sources))
-                .setNegativeButton("Сезони",(d,w)->movieChooseEpisode(movie)).create();movieDetailDialog.show();
-    }
-    private void movieContinueSeries(MovieCatalog.Movie movie,org.json.JSONObject last){
-        int season=last.optInt("season",-1);movieLoadSeason(movie,season,()->{
-            MovieCatalog.Movie updated=movieStore.find(movie);List<MovieEpisodes.Choice> choices=MovieEpisodes.choices(updated,movieState.language);
-            for(MovieEpisodes.Choice choice:choices)if(choice.key.equals(last.optString("key"))){
-                if(last.optBoolean("ended")){moviePlayNextFrom(choice.movie,updated);return;}
-                movieStart(choice.movie,choice.movie.sources,movieHistory.position(choice.movie));return;
-            }movieShowEpisodes(updated,season);
+
+    private void movieRecentOptions(final MovieHistory.Recent recent) {
+        tvChoose(recent.movie.title(), recent.label(), Arrays.asList("Отвори", "Махни от „Продължи гледането“"), 0, i -> {
+            if (i == 0) { movieDetails(recent.movie, 0); return; }
+            movieHistory.forget(recent.movie);
+            if (movieBrowser != null) movieBrowser.showHistory();
+            if (homeShown()) homeMovies();
         });
     }
-    private String movieTime(long milliseconds){return String.format(Locale.ROOT,"%d:%02d",milliseconds/60000,(milliseconds/1000)%60);}
-    private void movieChooseSource(MovieCatalog.Movie movie){
-        List<MovieCatalog.Entry> versions=movie.versions(movieState.language);
-        if(versions.isEmpty()){Toast.makeText(this,"Няма версия за избрания език",Toast.LENGTH_LONG).show();return;}
-        String[] labels=new String[versions.size()];for(int i=0;i<labels.length;i++)labels[i]=MovieSources.Provider.valueOf(versions.get(i).provider).label+" · "+versions.get(i).language();
-        movieDetailDialog=new AlertDialog.Builder(this).setTitle("Източник за "+movie.title()).setItems(labels,(d,i)->{
-            ArrayList<MovieCatalog.Entry> plan=new ArrayList<>();plan.add(versions.get(i));movieChooseResume(movie,plan);
-        }).setNegativeButton("Назад",(d,w)->movieShowDetails(movie)).create();movieDetailDialog.show();
+
+    // ---- страницата на един филм или сериал ----
+
+    private MoviePage moviePage;            // отворената страница
+    private MovieCatalog.Movie movieShown;  // какво показва тя
+    private int movieLanguage, movieSeason;
+    private boolean movieDetailsReady, moviePlaySoon;
+
+    private void movieDetails(MovieCatalog.Movie movie, int language) {
+        movieInit();
+        final MoviePage page = new MoviePage(this, U, movie.main().series, movieHistory, new MoviePage.Actions() {
+            @Override public void play() { moviePlay(); }
+            @Override public void restart() { movieStart(movieShown, movieVersions(movieShown), 0); }
+            @Override public void sources() { movieChooseSource(movieShown); }
+            @Override public void season(int number) { movieOpenSeason(number, null); }
+            @Override public void episode(MovieEpisodes.Choice c) { movieStart(c.movie, c.movie.sources, movieHistory.position(c.movie)); }
+            @Override public void episodeOptions(MovieEpisodes.Choice c) { movieEpisodeOptions(c); }
+        });
+        showCover(page, false);
+        moviePage = page; movieShown = movie; movieLanguage = language; movieDetailsReady = moviePlaySoon = false;
+        movieShowPage("Зареждане на описанието и източниците…");
+        if (movie.main().series) page.setEpisodes(null, null);
+        page.focusPlay();
+        movieStore.details(movie, updated -> {
+            if (moviePage != page) return;
+            movieShown = updated; movieDetailsReady = true;
+            if (updated.main().series) {
+                java.util.SortedSet<Integer> seasons = movieSeasons();
+                org.json.JSONObject last = movieHistory.last(updated);
+                int season = last == null ? Integer.MIN_VALUE : last.optInt("season", -1);
+                if (!seasons.contains(season)) { season = seasons.isEmpty() ? -1 : seasons.last(); for (int n : seasons) if (n > 0) { season = n; break; } }
+                movieOpenSeason(season, last == null ? null : last.optString("key"));
+            }
+            movieShowPage("");
+            if (moviePlaySoon) moviePlay();
+        });
     }
-    private void movieChooseResume(MovieCatalog.Movie movie,List<MovieCatalog.Entry> plan){
-        if(plan.isEmpty())return;
-        long position=movieHistory.position(movie);
-        final long resume=position;
-        if(resume<30000){movieStart(movie,plan,0);return;}
-        movieDetailDialog=new AlertDialog.Builder(this).setTitle(movie.title())
-                .setItems(new String[]{"Продължи от "+String.format(Locale.ROOT,"%d:%02d",resume/60000,(resume/1000)%60),"Гледай отначало"},(d,i)->movieStart(movie,plan,i==0?resume:0))
-                .setNegativeButton("Отказ",null).create();movieDetailDialog.show();
+
+    // Версиите на избрания език, а ако няма такава - всички.
+    private int movieSpoken(MovieCatalog.Movie movie) { return movie.versions(movieLanguage).isEmpty() ? MovieCatalog.ALL : movieLanguage; }
+    private List<MovieCatalog.Entry> movieVersions(MovieCatalog.Movie movie) { return movie.versions(movieSpoken(movie)); }
+    private java.util.SortedSet<Integer> movieSeasons() { return MovieEpisodes.seasons(movieShown, movieSpoken(movieShown)); }
+    private List<MovieEpisodes.Choice> movieEpisodes(int season) {
+        ArrayList<MovieEpisodes.Choice> out = new ArrayList<>();
+        for (MovieEpisodes.Choice c : MovieEpisodes.choices(movieShown, movieSpoken(movieShown))) if (c.season == season) out.add(c);
+        return out;
     }
+
+    private void movieShowPage(String note) {
+        MovieCatalog.Movie movie = movieShown;
+        boolean series = movie.main().series, unlisted = series && movieDetailsReady && movieSeasons().isEmpty();
+        long position = series ? 0 : movieHistory.position(movie);
+        String label = position >= 30000 ? "▶  Продължи от " + MoviePage.time(position) : "▶  Гледай";
+        org.json.JSONObject last = series ? movieHistory.last(movie) : null;
+        if (unlisted) label = "▶  Плеърът на сайта";
+        else if (last != null) label = last.optBoolean("ended") ? "▶  Следващ епизод" : "▶  Продължи" + (last.optInt("number") > 0 ? " епизод " + last.optInt("number") : "");
+        if (note.isEmpty() && unlisted) note = "Сайтът не дава списък с епизоди. Епизодът се избира в неговия плеър.";
+        else if (note.isEmpty() && movie.versions(movieLanguage).isEmpty()) note = "Няма версия с избрания език, показани са всички.";
+        moviePage.show(movie, label, position >= 30000, series && !unlisted ? 0 : movieVersions(movie).size(), note);
+    }
+
+    private void movieOpenSeason(final int season, final String current) {
+        final MoviePage page = moviePage;
+        movieSeason = season;
+        page.setSeasons(movieSeasons(), season);
+        List<MovieEpisodes.Choice> list = movieEpisodes(season);
+        boolean missing = false;
+        for (MovieCatalog.Entry e : movieShown.sources) for (MovieCatalog.SeasonLink link : e.seasons) missing |= link.number == season && !link.loaded;
+        page.setEpisodes(list.isEmpty() && missing ? null : list, current);
+        if (missing) movieStore.seasonDetails(movieShown, season, updated -> {
+            if (moviePage != page) return;
+            movieShown = updated;
+            if (movieSeason != season) return;
+            page.setSeasons(movieSeasons(), season);
+            List<MovieEpisodes.Choice> loaded = movieEpisodes(season);
+            page.setEpisodes(loaded, current);
+            page.setNote(loaded.isEmpty() ? "Епизодите не са достъпни в момента. Опитай пак по-късно или избери друг сезон." : "");
+        });
+    }
+
+    private void moviePlay() {
+        if (!movieDetailsReady) { moviePlaySoon = true; moviePage.setNote("Зарежда се и тръгва…"); return; }
+        moviePlaySoon = false;
+        MovieCatalog.Movie movie = movieShown;
+        if (!movie.main().series || movieSeasons().isEmpty()) { movieStart(movie, movieVersions(movie), movieHistory.position(movie)); return; }
+        org.json.JSONObject last = movieHistory.last(movie);
+        if (last != null) { movieContinueSeries(movie, last); return; }
+        List<MovieEpisodes.Choice> list = movieEpisodes(movieSeason);
+        if (list.isEmpty()) moviePage.setNote("Епизодите още се зареждат.");
+        else movieStart(list.get(0).movie, list.get(0).movie.sources, movieHistory.position(list.get(0).movie));
+    }
+
+    private void movieContinueSeries(MovieCatalog.Movie series, final org.json.JSONObject last) {
+        final int season = last.optInt("season", -1);
+        final MoviePage page = moviePage;
+        page.setNote("Зарежда се и тръгва…");
+        movieStore.seasonDetails(series, season, updated -> {
+            if (moviePage != page) return;
+            page.setNote("");
+            for (MovieEpisodes.Choice c : MovieEpisodes.choices(updated, movieSpoken(updated))) if (c.key.equals(last.optString("key"))) {
+                if (last.optBoolean("ended")) moviePlayNextFrom(c.movie, updated);
+                else movieStart(c.movie, c.movie.sources, movieHistory.position(c.movie));
+                return;
+            }
+            movieShown = updated;
+            movieOpenSeason(season, null);
+            page.setNote("Този епизод вече го няма в сайтовете. Избери друг.");
+        });
+    }
+
+    private void movieEpisodeOptions(final MovieEpisodes.Choice c) {
+        tvChoose(c.label(), null, Arrays.asList("Гледай", "Гледай отначало", "Избери източник"), 0, i -> {
+            if (i == 2) movieChooseSource(c.movie);
+            else movieStart(c.movie, c.movie.sources, i == 1 ? 0 : movieHistory.position(c.movie));
+        });
+    }
+
+    private void movieChooseSource(final MovieCatalog.Movie movie) {
+        final List<MovieCatalog.Entry> versions = movieVersions(movie);
+        ArrayList<String> labels = new ArrayList<>();
+        for (MovieCatalog.Entry e : versions) labels.add(MovieSources.Provider.valueOf(e.provider).label + "   ·   " + e.language());
+        tvChoose("Източници", movie.title(), labels, -1, i -> movieStart(movie, Collections.singletonList(versions.get(i)), movieHistory.position(movie)));
+    }
+
+    // След гледане се връща страницата на филма над раздела, от който е пуснат.
+    private void movieReturn(MovieCatalog.Movie watched) {
+        showSection(appSection == SECTION_HOME ? SECTION_HOME : SECTION_MOVIES);
+        movieDetails(watched.parent == null ? watched : watched.parent, movieLanguage);
+        // Като се затвори и тя, фокусът е там, откъдето е отворена, а в „Начало“ - на „Продължи гледането“.
+        coverFocus = homeShown() && homeContinue.getVisibility() == View.VISIBLE ? homeContinue : firstTile;
+    }
+
     private void movieStart(MovieCatalog.Movie movie,List<MovieCatalog.Entry> plan,long position){
-        teardownSite();if(movieBrowser!=null)movieBrowser.pauseArtwork();movieStore.pause();ensureLayers();movieActive=movie;movieDeadline=SystemClock.uptimeMillis()+75000;moviePlan.clear();moviePlan.addAll(movieHistory.preferred(movie,plan));movieSourceIndex=-1;movieResume=position;movieEnded=false;
+        closeCover();teardownSite();MovieArtwork.get(this).clear();movieStore.pause();ensureLayers();movieActive=movie;movieDeadline=SystemClock.uptimeMillis()+75000;moviePlan.clear();moviePlan.addAll(movieHistory.preferred(movie,plan));movieSourceIndex=-1;movieResume=position<30000?0:position;movieEnded=false;
         movieUseSite=!prefs.getString("movie:player","site").equals("native");
         ++movieGeneration;ui.postDelayed(movieOverallTimeout,75000);movieNextSource();
     }
     private void movieNextSource(){
         if(movieActive==null)return;
         movieCloseSitePlayer();
-        if(movieCaptionsDialog!=null){movieCaptionsDialog.dismiss();movieCaptionsDialog=null;}
+        tvDialogClose();
         if(movieResolver!=null){movieResolver.close();movieResolver=null;}
         ui.removeCallbacks(movieStartTimeout);ui.removeCallbacks(movieProgressTick);
         if(player!=null){player.removeListener(nativeListener);player.release();player=null;}
@@ -2474,9 +1879,7 @@ public class MainActivity extends Activity {
         nativeLayer.setVisibility(View.GONE);movieReady=false;movieStream=null;
         if(++movieSourceIndex>=moviePlan.size() || SystemClock.uptimeMillis()>=movieDeadline){
             MovieCatalog.Movie failed=movieActive;closeNative(true);
-            movieDetailDialog=new AlertDialog.Builder(this).setTitle("Филмът не успя да тръгне")
-                    .setMessage("Наличните версии за избрания език не предоставиха възпроизводим поток. Може да опиташ друг източник или да обновиш каталога.")
-                    .setPositiveButton("Източници",(d,w)->movieChooseSource(failed)).setNegativeButton("Назад",null).create();movieDetailDialog.show();return;
+            tvChoose("Филмът не тръгна","Никой от източниците не пусна видео. Опитай друг източник или по-късно.",Arrays.asList("Избери източник","Назад"),0,i->{if(i==0)movieChooseSource(failed);});return;
         }
         MovieCatalog.Entry source=moviePlan.get(movieSourceIndex);movieShowLoading(source);
         final int gen=++movieGeneration;
@@ -2528,15 +1931,14 @@ public class MainActivity extends Activity {
         labels.add("Субтитри от сайта");actions.add(this::movieShowCaptions);
         labels.add(movieOriginal?"Опитай собствения плеър":"Опитай оригиналния плеър");actions.add(()->{MovieCatalog.Movie movie=movieActive;ArrayList<MovieCatalog.Entry> plan=new ArrayList<>(moviePlan);boolean site=!movieOriginal;long position=movieSitePlayer!=null?movieSitePlayer.position():player==null?movieResume:player.getCurrentPosition();prefs.edit().putString("movie:player",site?"site":"native").apply();movieStart(movie,plan,position);});
         labels.add(movieOriginal?"Курсор / управление":"Качество на видеото");actions.add(()->{if(movieOriginal)toggleCursor();else tvQualityDialog();});
-        labels.add("Избери източник");actions.add(()->{MovieCatalog.Movie movie=movieActive;closeNative(true);movieChooseSource(movie);});
+        labels.add("Друг източник");actions.add(()->{MovieCatalog.Movie movie=movieActive;closeNative(true);movieChooseSource(movie);});
         if(movieActive.parent!=null){
             labels.add("Следващ епизод");actions.add(()->moviePlayNextFrom(movieActive,movieActive.parent));
-            labels.add("Сезони и епизоди");actions.add(()->{MovieCatalog.Movie series=movieActive.parent;closeNative(true);movieChooseEpisode(series);});
             labels.add("Автоматично следващ епизод: "+(prefs.getBoolean("movie:autoNext",false)?"включено":"изключено"));
             actions.add(()->{prefs.edit().putBoolean("movie:autoNext",!prefs.getBoolean("movie:autoNext",false)).apply();moviePlaybackOptions();});
         }
-        labels.add("Към филмите");actions.add(()->closeNative(true));
-        movieDetailDialog=new AlertDialog.Builder(this).setTitle(movieActive.title()).setItems(labels.toArray(new String[0]),(d,i)->actions.get(i).run()).setNegativeButton("Назад",null).create();movieDetailDialog.show();
+        labels.add(movieActive.parent==null?"Към страницата на филма":"Към сезоните и епизодите");actions.add(()->closeNative(true));
+        tvChoose(movieActive.title(),null,labels,-1,i->{if(movieActive!=null)actions.get(i).run();});
     }
     private void movieSourceSucceeded(){if(movieActive!=null && movieSourceIndex>=0 && movieSourceIndex<moviePlan.size())movieHistory.succeeded(movieActive,moviePlan.get(movieSourceIndex));}
     private void movieFinished(){
@@ -2544,18 +1946,22 @@ public class MainActivity extends Activity {
         if(movieActive.parent==null && !movieOriginal)showNativeStatus("Край на филма. Назад = към каталога",0);
         if(movieActive.parent!=null){
             if(prefs.getBoolean("movie:autoNext",false)){moviePlayNextFrom(movieActive,movieActive.parent);return;}
-            movieDetailDialog=new AlertDialog.Builder(this).setTitle("Епизодът приключи").setPositiveButton("Следващ епизод",(d,w)->moviePlayNextFrom(movieActive,movieActive.parent))
-                    .setNeutralButton("Епизоди",(d,w)->{MovieCatalog.Movie series=movieActive.parent;closeNative(true);movieChooseEpisode(series);}).setNegativeButton("Назад",null).create();movieDetailDialog.show();
+            tvChoose("Епизодът приключи",null,Arrays.asList("Следващ епизод","Към сезоните и епизодите"),0,i->{if(movieActive==null)return;if(i==0)moviePlayNextFrom(movieActive,movieActive.parent);else closeNative(true);});
         }
     }
     private void moviePlayNextFrom(MovieCatalog.Movie current,MovieCatalog.Movie series){
-        List<MovieEpisodes.Choice> choices=MovieEpisodes.choices(series,movieState.language);
-        MovieEpisodes.Choice next=MovieEpisodes.next(current,choices);if(next!=null){movieStart(next.movie,next.movie.sources,movieHistory.position(next.movie));return;}
-        for(int season:MovieEpisodes.seasons(series,movieState.language))if(season>current.season){
-            movieLoadSeason(series,season,()->{MovieCatalog.Movie updated=movieStore.find(series);for(MovieEpisodes.Choice choice:MovieEpisodes.choices(updated,movieState.language))if(choice.season==season){movieStart(choice.movie,choice.movie.sources,movieHistory.position(choice.movie));return;}movieShowEpisodes(updated,season);});return;
+        MovieEpisodes.Choice next=MovieEpisodes.next(current,MovieEpisodes.choices(series,movieSpoken(series)));
+        if(next!=null){movieStart(next.movie,next.movie.sources,movieHistory.position(next.movie));return;}
+        for(int season:MovieEpisodes.seasons(series,movieSpoken(series)))if(season>current.season){
+            final MovieCatalog.Movie playing=movieActive;final MoviePage page=moviePage;
+            Toast.makeText(this,"Зареждане на "+MovieEpisodes.seasonLabel(season)+"…",Toast.LENGTH_SHORT).show();
+            movieStore.seasonDetails(series,season,updated->{
+                if(movieActive!=playing || moviePage!=page)return; // междувременно е избрано нещо друго
+                for(MovieEpisodes.Choice choice:MovieEpisodes.choices(updated,movieSpoken(updated)))if(choice.season==season){movieStart(choice.movie,choice.movie.sources,movieHistory.position(choice.movie));return;}
+                Toast.makeText(this,"Следващият сезон не е достъпен в момента",Toast.LENGTH_LONG).show();
+            });return;
         }
-        Toast.makeText(this,"Няма следващ наличен епизод",Toast.LENGTH_LONG).show();
-        if(movieActive==null)movieShowEpisodes(series,current.season);
+        Toast.makeText(this,"Няма следващ епизод",Toast.LENGTH_LONG).show();
     }
     private void movieShowCaptions(){
         if(movieOriginal && movieSitePlayer!=null){
@@ -2564,15 +1970,14 @@ public class MainActivity extends Activity {
                 if(movieSitePlayer!=session || !movieOriginal)return;
                 List<MovieSitePlayer.Caption> tracks=session.captions();
                 if(tracks.isEmpty()){
-                    movieCaptionsDialog=new AlertDialog.Builder(this).setTitle("Субтитри от сайта").setMessage("Този плеър управлява субтитрите през собственото си CC / Субтитри меню. Използвай курсора и OK, за да избереш език или да ги изключиш.")
-                            .setPositiveButton("Отвори CC",(d,w)->{if(movieSitePlayer==session){session.openCaptionControls();pokeCursor();}}).setNegativeButton("Назад",null).create();movieCaptionsDialog.show();return;
+                    tvChoose("Субтитри от сайта","Този плеър има собствено меню CC / Субтитри. Избери в него с курсора и OK.",Arrays.asList("Отвори CC","Назад"),0,i->{if(i==0 && movieSitePlayer==session){session.openCaptionControls();pokeCursor();}});return;
                 }
                 ArrayList<String> labels=new ArrayList<>();labels.add("Изключени");
                 for(MovieSitePlayer.Caption track:tracks)labels.add(track.label+(track.selected?" · избрани":""));
                 labels.add("Отвори CC / субтитрите в плеъра");
-                movieCaptionsDialog=new AlertDialog.Builder(this).setTitle("Субтитри от сайта").setItems(labels.toArray(new String[0]),(d,i)->{
+                tvChoose("Субтитри от сайта",null,labels,-1,i->{
                     if(movieSitePlayer!=session)return;if(i==0)session.off();else if(i<=tracks.size())session.choose(tracks.get(i-1));else{session.openCaptionControls();pokeCursor();Toast.makeText(this,"Използвай CC / Субтитри в плеъра с курсора",Toast.LENGTH_LONG).show();}
-                }).setNegativeButton("Назад",null).create();movieCaptionsDialog.show();
+                });
             },180);return;
         }
         if(player==null || vTrackSel==null)return;
@@ -2586,13 +1991,13 @@ public class MainActivity extends Activity {
                 labels.add(name+(group.isTrackSelected(i)?" · избрани":""));actions.add(()->vTrackSel.setParameters(vTrackSel.buildUponParameters().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT,false).setOverrideForType(new androidx.media3.common.TrackSelectionOverride(group.getMediaTrackGroup(),Collections.singletonList(index)))));
             }
         }
-        movieCaptionsDialog=new AlertDialog.Builder(this).setTitle("Субтитри").setItems(labels.toArray(new String[0]),(d,i)->{if(player!=null && movieActive!=null)actions.get(i).run();}).setNegativeButton("Назад",null).create();movieCaptionsDialog.show();
+        tvChoose("Субтитри",null,labels,-1,i->{if(player!=null && movieActive!=null)actions.get(i).run();});
     }
 
     private void movieShowLoading(MovieCatalog.Entry source){
         movieHideLoading();movieLoading=new FrameLayout(this);movieLoading.setBackgroundColor(TvTheme.BACKGROUND);
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setGravity(Gravity.CENTER);box.setPadding(u(40),u(40),u(40),u(40));
-        box.addView(text(movieActive.title(),34,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true));
+        box.addView(text(movieActive.title(),34,TvTheme.TEXT,tfCondBold,true));
         TextView info=text((movieUseSite?"Зареждане на плеъра · ":"Търсене на видео · ")+MovieSources.Provider.valueOf(source.provider).label+"\n"+source.language()+" · "+(movieSourceIndex+1)+" / "+moviePlan.size(),22,TvTheme.MUTED,tfMedium,false);
         movieLoadingInfo=info;info.setGravity(Gravity.CENTER);box.addView(info,lpTopW(MP,WC,u(25)));
         if(movieSourceIndex+1<moviePlan.size())box.addView(tvDashboardPill(IC_PLAY,"Следващ източник",()->{++movieGeneration;movieNextSource();}),lpTopW(u(350),u(60),u(25)));
@@ -2603,26 +2008,27 @@ public class MainActivity extends Activity {
     private void movieHideLoading(){movieLoadingInfo=null;if(movieLoading!=null){root.removeView(movieLoading);movieLoading=null;}}
     private final Runnable movieOverallTimeout=()->{if(movieActive!=null && !movieReady){movieSourceIndex=moviePlan.size();movieNextSource();}};
     private final Runnable movieStartTimeout=()->{if(movieActive!=null && !movieReady)movieNextSource();};
-    private final Runnable movieProgressTick=new Runnable(){@Override public void run(){if(movieActive!=null){movieSavePosition(false);ui.postDelayed(this,5000);}}};
+    private final Runnable movieProgressTick=new Runnable(){@Override public void run(){if(movieActive!=null){movieSavePosition(false);ui.postDelayed(this,15000);}}};
     private void moviePlaybackError(){
         ui.removeCallbacks(movieStartTimeout);
         if(!movieReady){movieNextSource();return;}
         movieSavePosition(false);MovieCatalog.Movie movie=movieActive;
-        movieDetailDialog=new AlertDialog.Builder(this).setTitle("Възпроизвеждането прекъсна")
-                .setMessage("Мястото е запазено. Избери източник, за да продължиш.")
-                .setPositiveButton("Източници",(d,w)->{closeNative(true);movieChooseSource(movie);})
-                .setNegativeButton("Към филмите",(d,w)->closeNative(true)).create();movieDetailDialog.show();
+        ArrayList<MovieCatalog.Entry> plan=new ArrayList<>(moviePlan);
+        tvChoose("Видеото прекъсна","Мястото е запазено.",Arrays.asList("Опитай пак","Друг източник","Към страницата на филма"),0,i->{
+            if(movieActive!=movie)return;if(i==0){movieStart(movie,plan,movieHistory.position(movie));return;}
+            closeNative(true);if(i==1)movieChooseSource(movie);
+        });
     }
     private void movieSavePosition(boolean ended){
         if(movieActive==null || !movieReady || (player==null && movieSitePlayer==null))return;
         if(movieSitePlayer!=null && movieSitePlayer.duration()<=0)return;
         long position=movieSitePlayer!=null?movieSitePlayer.position():player.getCurrentPosition(),duration=movieSitePlayer!=null?movieSitePlayer.duration():player.getDuration();
         boolean complete=ended || (duration>0 && position>30000 && duration-position<20000);
-        movieHistory.save(movieActive,position,complete);
+        movieHistory.save(movieActive,position,duration,complete);
     }
     private void movieStop(){
         movieSavePosition(false);++movieGeneration;ui.removeCallbacks(movieOverallTimeout);movieCloseSitePlayer();
-        if(movieCaptionsDialog!=null){movieCaptionsDialog.dismiss();movieCaptionsDialog=null;}
+        if(movieActive!=null)tvDialogClose();
         ui.removeCallbacks(movieStartTimeout);ui.removeCallbacks(movieProgressTick);
         if(movieResolver!=null){movieResolver.close();movieResolver=null;}
         movieHideLoading();if(movieSubtitles!=null && nativeLayer!=null){nativeLayer.removeView(movieSubtitles);movieSubtitles=null;}
@@ -2637,55 +2043,249 @@ public class MainActivity extends Activity {
     private View sectionFocus;
     private TvGuidePanel tvOverviewGuide, tvPlayerGuide;
     private boolean tvFavouritesOnly;
-    private AlertDialog sectionDialog,streamDialog,programmeDialog;
+    private Dialog streamDialog;
     private boolean tvControlsOpen;
-    private FrameLayout tvTimelineLayer;
     private TvEpgPanel tvTimeline;
 
-    private void showSectionMenu(){
-        if(sectionDialog!=null && sectionDialog.isShowing())return;
-        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(u(32),u(27),u(32),u(27));panel.setBackground(TvTheme.panel(u(16),TvTheme.BACKGROUND,TvTheme.OUTLINE,U));
-        panel.addView(text("Накъде искаш да отидеш?",30,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true));
-        int[] ids={SECTION_HOME,SECTION_TV,SECTION_MOVIES,SECTION_RADIO,SECTION_SITES,SECTION_SETTINGS};String[] names={"Начало","Телевизия","Филми","Радио","Сайтове","Настройки"};int[] icons={IC_HOME,IC_TV,IC_FILM,IC_RADIO,IC_MONITOR,IC_SLIDERS};
-        View first=null;LinearLayout row=null;
-        for(int i=0;i<ids.length;i++){if(i%3==0){row=new LinearLayout(this);panel.addView(row,lpTopW(MP,u(76),u(18)));}final int section=ids[i];View item=tvDashboardPill(icons[i],names[i],()->{sectionDialog.dismiss();tvCloseTimeline();if(section==SECTION_TV && tvMode)tvShowList();else showSection(section);});LinearLayout.LayoutParams cell=new LinearLayout.LayoutParams(0,MP,1);if(i%3>0)cell.leftMargin=u(14);row.addView(item,cell);if(i==0)first=item;}
-        if(web!=null && !tvCapturing)panel.addView(tvDashboardPill(IC_SLIDERS,"Опции за сайта",()->{sectionDialog.dismiss();showLog();}),lpTopW(MP,u(54),u(20)));
-        sectionDialog=new AlertDialog.Builder(this).setView(panel).create();sectionDialog.show();if(sectionDialog.getWindow()!=null){sectionDialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);sectionDialog.getWindow().setLayout(u(980),WC);}if(first!=null)first.requestFocusFromTouch();
+    private void showSectionMenu() {
+        if (tvDialog != null && tvDialog.isShowing()) return;
+        LinearLayout card = tvCard("Накъде?", null);
+        int[] ids = {SECTION_HOME, SECTION_TV, AppNavigation.GUIDE, SECTION_MOVIES, SECTION_RADIO, SECTION_SITES, SECTION_SETTINGS};
+        String[] names = {"Начало", "Телевизия", "Програма", "Видеотека", "Радио", "Сайтове", "Настройки"};
+        int[] icons = {IC_HOME, IC_TV, IC_CLOCK, IC_FILM, IC_RADIO, IC_GRID, IC_SLIDERS};
+        View first = null;
+        LinearLayout row = null;
+        boolean site = web != null && !tvCapturing;
+        for (int i = 0; i < ids.length + (site ? 1 : 0); i++) {
+            if (i % 4 == 0) { row = TvTheme.buttons(this); card.addView(row, lpTopW(MP, u(92), u(i == 0 ? 24 : 14))); }
+            final int section = i < ids.length ? ids[i] : -1;
+            View item = tvBarButton(i < ids.length ? icons[i] : IC_SLIDERS, i < ids.length ? names[i] : "За сайта", () -> {
+                tvDialogClose();
+                if (section < 0) showLog();
+                else if (section == SECTION_TV && tvMode) { closeCover(); tvShowList(); }
+                else showSection(section);
+            });
+            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, MP, 1);
+            if (i % 4 > 0) cell.leftMargin = u(14);
+            row.addView(item, cell);
+            if (section == appSection || first == null) first = item;
+        }
+        while (row.getChildCount() < 4) { LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, 1, 1); cell.leftMargin = u(14); row.addView(new View(this), cell); }
+        tvDialogShow(card, 1120, first);
     }
 
-    private void showSectionSearch(){
-        if(appSection==SECTION_MOVIES && movieBrowser!=null){movieBrowser.search();return;}
-        EditText input=new EditText(this);input.setSingleLine(true);input.setHint(appSection==SECTION_SITES?"Име на сайт":"Име на канал");
-        new AlertDialog.Builder(this).setTitle("Търсене").setView(input).setPositiveButton("Търси",(d,w)->{
-            String query=input.getText().toString().trim().toLowerCase(Locale.ROOT);ArrayList<String> labels=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
-            if(appSection==SECTION_SITES){for(String[] site:sites)if(site[0].toLowerCase(Locale.ROOT).contains(query)){labels.add(site[0]);actions.add(()->openSite(site));}}
-            else{tvLoad();for(TvChan c:tvChans)if(c.name.toLowerCase(Locale.ROOT).contains(query)){labels.add(c.name);actions.add(()->tvTuneUser(c,-1));}}
-            if(labels.isEmpty()){Toast.makeText(this,"Няма намерени резултати",Toast.LENGTH_SHORT).show();return;}
-            new AlertDialog.Builder(this).setTitle("Резултати").setItems(labels.toArray(new String[0]),(dialog,index)->actions.get(index).run()).show();
-        }).setNegativeButton("Отказ",null).show();
+    private void showSectionSearch() {
+        if (appSection == SECTION_MOVIES && movieBrowser != null && cover == null) { movieBrowser.search(); return; }
+        final boolean web = appSection == SECTION_SITES;
+        tvAskText("Търсене", web ? null : "Канал, предаване, радио, филм или сериал.", web ? "Име на сайт" : "Какво търсиш?", "", InputType.TYPE_CLASS_TEXT, "Търси", value -> {
+            if (value.isEmpty()) return false;
+            ArrayList<String> labels = new ArrayList<>();
+            ArrayList<Runnable> actions = new ArrayList<>();
+            String query = value.toLowerCase(Locale.ROOT);
+            if (web) {
+                for (String[] site : sites) if (site[0].toLowerCase(Locale.ROOT).contains(query)) { labels.add(site[0]); actions.add(() -> openSite(site)); }
+            } else {
+                tvLoad();
+                for (TvChan c : tvChans) if (c.name.toLowerCase(Locale.ROOT).contains(query)) { labels.add(c.name); actions.add(() -> tvWatch(c)); }
+                searchProgramme(query, labels, actions);
+                for (RadioStation s : RadioStation.everything(prefs)) if (s.name.toLowerCase(Locale.ROOT).contains(query)) { labels.add(s.name + "   ·   радио"); actions.add(() -> playRadio(s)); }
+                labels.add("Търси „" + value + "“ във видеотеката");
+                actions.add(() -> { movieState.clear(); movieState.query = value; showSection(SECTION_MOVIES); });
+            }
+            if (labels.isEmpty()) { Toast.makeText(this, "Няма намерени резултати", Toast.LENGTH_SHORT).show(); return false; }
+            ui.post(() -> tvChoose("Намерено за „" + value + "“", null, labels, -1, i -> actions.get(i).run()));
+            return true;
+        });
     }
 
-    private void tvCloseTimeline(){
-        if(tvTimeline!=null)tvTimeline.release();tvTimeline=null;
-        if(tvTimelineLayer!=null && tvTimelineLayer.getParent() instanceof ViewGroup)((ViewGroup)tvTimelineLayer.getParent()).removeView(tvTimelineLayer);tvTimelineLayer=null;
+    // Предавания, в чието заглавие е търсеното: по едно на канал, най-много дванайсет.
+    private void searchProgramme(String query, List<String> labels, List<Runnable> actions) {
+        if (tvGuide == null) return;
+        long now = System.currentTimeMillis();
+        int found = 0;
+        for (TvChan c : tvChans) {
+            List<EpgGuide.Event> events = tvGuide.all(c.name);
+            for (int i = EpgGuide.indexAt(events, now); i < events.size(); i++) {
+                EpgGuide.Event event = events.get(i);
+                if (!event.title.toLowerCase(Locale.ROOT).contains(query)) continue;
+                labels.add(event.title + "   ·   " + c.name + ", " + (event.start <= now ? "сега" : TvEpgPanel.day(event.start, now) + " в " + tvClock(event.start)));
+                actions.add(() -> tvProgrammeDialog(c, event));
+                if (++found == 12) return;
+                break;
+            }
+        }
     }
-    private void tvShowTimeline(){
+
+    // ---- цял екран над текущия раздел ----
+
+    // Програмата по часове или страницата на филм. Разделът отдолу остава, както е бил,
+    // и при затваряне се вижда пак, със същия фокус.
+    private FrameLayout cover;
+    private View coverFocus;
+    private boolean coverBar; // лентата с разделите остава над него
+
+    private void showCover(View content, boolean navigation) {
+        closeCover();
+        coverFocus = root.findFocus();
+        if (tvOverviewGuide != null) tvOverviewGuide.rememberPosition();
+        cover = new FrameLayout(this);
+        cover.setBackground(TvTheme.background());
+        cover.addView(content, new FrameLayout.LayoutParams(MP, MP));
+        root.addView(cover, new FrameLayout.LayoutParams(MP, MP));
+        coverBelow(View.INVISIBLE);
+        coverBar = navigation;
+        if (appBar != null && !tvMode) {
+            appBar.setVisibility(navigation ? View.VISIBLE : View.GONE);
+            appBar.setScrolled(0);
+            appBar.bringToFront();
+        }
+    }
+
+    // Каквото не се вижда, не се и рисува: под друг екран и докато върви канал.
+    private void coverBelow(int visibility) {
+        menu.setVisibility(visibility);
+        if (tvPanel != null) for (int i = 0; i < tvPanel.getChildCount(); i++) tvPanel.getChildAt(i).setVisibility(visibility);
+    }
+
+    private void closeCover() {
+        if (cover == null) return;
+        if (tvDaysLoader != null) { tvDaysLoader.cancel(); tvDaysLoader = null; }
+        tvTimeline = null;
+        moviePage = null;
+        root.removeView(cover);
+        cover = null;
+        coverBelow(tvMode ? View.INVISIBLE : View.VISIBLE);
+        if (tvMode) {
+            nativeLayer.setFocusableInTouchMode(true);
+            nativeLayer.requestFocusFromTouch();
+            return;
+        }
+        if (appBar != null) { appBar.setSection(appSection); appBar.setScrolled(tvPanelShown() ? 0 : menuHolder.getScrollY()); }
+        updateState();
+        if (tvPanelShown() && tvOverviewGuide != null) tvOverviewGuide.focusChannels();
+        else if (coverFocus != null && coverFocus.isShown()) coverFocus.requestFocusFromTouch();
+        else if (firstTile != null) firstTile.requestFocusFromTouch();
+    }
+
+    // Програмата на всички канали по часове. id е каналът, от който започва.
+    private void tvShowTimeline(String id) {
+        tvLoad();
+        if (tvChans.isEmpty()) return;
+        tvHideListNow();
+        tvHideBannerNow();
+        final TvEpgPanel panel = new TvEpgPanel(this, U, new TvEpgPanel.Actions() {
+            @Override public void watch(String channel) { tvWatch(tvById(channel)); }
+            @Override public void programme(String channel, EpgGuide.Event event) { tvProgrammeDialog(tvById(channel), event); }
+            @Override public boolean reminded(String channel, EpgGuide.Event event) { return reminders().has(channel, event.start); }
+            @Override public void logo(Canvas canvas, RectF edges, float radius, String name, View waiter) { tvDrawPlate(canvas, edges, radius, name, waiter, !tvMode); }
+        });
+        panel.setPadding(0, u(tvMode ? 24 : 104), 0, u(30));
+        showCover(panel, true);
+        tvTimeline = panel;
+        if (appBar != null) appBar.setSection(AppNavigation.GUIDE);
+        panel.setChannels(guideChannels(false), id != null ? id : tvMode && tvCur != null ? tvCur.id : prefs.getString("tvlast", ""));
+        panel.setGuide(tvGuide, tvEpgError);
+        panel.focusEvents();
         tvEpgLoad();
-        tvCloseTimeline();tvHideListNow();tvHideBannerNow();
-        tvTimelineLayer=new FrameLayout(this);tvTimelineLayer.setBackground(TvTheme.background());LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(u(54),u(tvMode?70:128),u(54),u(54));
-        LinearLayout title=new LinearLayout(this);title.setGravity(Gravity.CENTER_VERTICAL);title.addView(text("ТВ програма",36,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true),new LinearLayout.LayoutParams(0,WC,1));title.addView(tvDashboardPill(IC_DOWN,"Назад",()->tvCloseTimeline()),lp(WC,u(50)));content.addView(title,lp(MP,u(66)));
-        tvTimeline=new TvEpgPanel(this,U,guideChannels(false),tvGuide,new TvEpgPanel.Actions(){
-            @Override public void watch(String id){TvChan c=tvById(id);tvCloseTimeline();if(c!=null){if(tvMode && tvCur==c && tvPlaying)tvShowBanner(4500,null);else tvTuneUser(c,-1);}}
-            @Override public void programme(String id,EpgGuide.Event event){TvChan c=tvById(id);if(c!=null)tvProgrammeDialog(c,event);}
-        });content.addView(tvTimeline,new LinearLayout.LayoutParams(MP,0,1));tvTimelineLayer.addView(content,new FrameLayout.LayoutParams(MP,MP));root.addView(tvTimelineLayer,new FrameLayout.LayoutParams(MP,MP));if(!tvMode && appBar!=null)appBar.bringToFront();tvTimeline.focusChannels();
+        tvDaysLoad();
+        minuteTick();
     }
+
+    // Пуска канала; ако вече върви, само се връща към картината.
+    private void tvWatch(TvChan c) {
+        if (c == null) return;
+        closeCover();
+        if (tvMode && tvCur == c && tvPlaying) { tvHideListNow(); tvFocusVideo(); tvShowBanner(4500, null); }
+        else tvTuneUser(c, -1);
+    }
+
     private void tvProgrammeDialog(){if(tvCur!=null)tvProgrammeDialog(tvCur,tvGuide==null?null:tvGuide.current(tvCur.name,System.currentTimeMillis()));}
-    private void tvProgrammeDialog(TvChan channel,EpgGuide.Event event){
-        String message=event==null?"Няма налична програма за този канал.":tvEventTime(event)+"\n\n"+event.description;
-        if(programmeDialog!=null)programmeDialog.dismiss();
-        programmeDialog=new AlertDialog.Builder(this).setTitle(event==null?channel.name:event.title+" · "+channel.name).setMessage(message)
-                .setPositiveButton("Гледай канала",(d,w)->{tvCloseTimeline();if(tvMode && tvCur==channel && tvPlaying){tvHideListNow();tvShowBanner(4500,null);}else tvTuneUser(channel,-1);})
-                .setNeutralButton("Цялата програма",(d,w)->tvShowTimeline()).setNegativeButton("Назад",null).create();programmeDialog.show();
+    private void tvProgrammeDialog(final TvChan channel, final EpgGuide.Event event) {
+        if (channel == null) return;
+        long now = System.currentTimeMillis();
+        LinearLayout card = tvCard(event == null ? channel.name : event.title,
+                event == null ? "Няма програма за този канал." : channel.name + "   ·   " + TvEpgPanel.day(event.start, now) + "   ·   " + tvEventTime(event));
+        if (event != null && !event.description.isEmpty()) {
+            TextView about = text(event.description, 21, 0xFFCBD4DE, tfMedium, false);
+            about.setMaxLines(7); about.setEllipsize(TextUtils.TruncateAt.END); about.setLineSpacing(0, 1.08f);
+            card.addView(about, lpTopW(MP, WC, u(16)));
+        }
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL); list.setClipChildren(false);
+        View first = null;
+        if (event != null && event.start > now) {
+            final boolean set = reminders().has(channel.id, event.start);
+            first = tvChoice(null, set ? "Махни напомнянето" : "Напомни ми", set ? null : "докато приложението е отворено", 1, () -> {
+                tvDialogClose();
+                reminders().toggle(channel.id, channel.name, event);
+                reminderTick();
+                if (tvTimeline != null) tvTimeline.refresh();
+                Toast.makeText(this, set ? "Напомнянето е махнато" : "Ще ти напомня за „" + event.title + "“", Toast.LENGTH_LONG).show();
+            });
+            list.addView(first, lp(MP, u(62)));
+        }
+        View watch = tvChoice(null, "Гледай канала", null, first == null ? 1 : 0, () -> { tvDialogClose(); tvWatch(channel); });
+        list.addView(watch, lpTopW(MP, u(62), first == null ? 0 : u(10)));
+        if (tvTimeline == null) list.addView(tvChoice(null, "Цялата програма", null, 0, () -> { tvDialogClose(); tvShowTimeline(channel.id); }), lpTopW(MP, u(62), u(10)));
+        list.addView(tvChoice(null, "Назад", null, 0, this::tvDialogClose), lpTopW(MP, u(62), u(10)));
+        card.addView(list, lpTopW(MP, WC, u(24)));
+        tvDialogShow(card, 860, first == null ? watch : first);
+    }
+
+    // ---- напомняне за предаване: само докато приложението е отворено ----
+
+    private TvReminders reminders;
+    private Dialog reminderDialog;
+    private final Runnable reminderRun = this::reminderTick;
+
+    private TvReminders reminders() {
+        if (reminders == null) reminders = new TvReminders(prefs);
+        return reminders;
+    }
+
+    private void reminderTick() {
+        ui.removeCallbacks(reminderRun);
+        if (isFinishing() || !memoryForeground) return;
+        long now = System.currentTimeMillis();
+        TvReminders.Item due = reminders().due(now);
+        if (due != null) showReminder(due);
+        if (!reminders().list().isEmpty()) ui.postDelayed(reminderRun, 20000);
+    }
+
+    private void showReminder(final TvReminders.Item item) {
+        if (reminderDialog != null) reminderDialog.dismiss();
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout card = tvCard(item.title, item.channel + "   ·   " + (item.start > System.currentTimeMillis() ? "започва" : "започна") + " в " + tvClock(item.start));
+        LinearLayout row = TvTheme.buttons(this);
+        View watch = tvTextButton("▶  Гледай", 1, () -> {
+            dialog.dismiss();
+            tvLoad();
+            TvChan c = tvById(item.id);
+            if (c == null) { Toast.makeText(this, "Каналът вече не е в списъка", Toast.LENGTH_LONG).show(); return; }
+            if (!tvMode) { teardownSite(); appSection = SECTION_TV; }
+            tvWatch(c);
+        });
+        row.addView(watch, new LinearLayout.LayoutParams(0, u(60), 1f));
+        LinearLayout.LayoutParams close = new LinearLayout.LayoutParams(0, u(60), 1f); close.leftMargin = u(14);
+        row.addView(tvTextButton("Затвори", 0, dialog::dismiss), close);
+        card.addView(row, lpTopW(MP, WC, u(22)));
+        dialog.setContentView(card);
+        final long shown = SystemClock.uptimeMillis();
+        // Който точно в този миг натиска нещо друго, не трябва да смени канала, без да иска.
+        dialog.setOnKeyListener((d, key, event) -> SystemClock.uptimeMillis() - shown < 1200);
+        dialog.setOnDismissListener(d -> { if (reminderDialog == dialog) reminderDialog = null; hideSystemBars(); });
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setGravity(Gravity.TOP | Gravity.END);
+            window.setLayout(u(620), ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        reminderDialog = dialog;
+        dialog.show();
+        watch.requestFocus();
+        ui.postDelayed(() -> { if (reminderDialog == dialog) dialog.dismiss(); }, 60000);
     }
 
     private void focusAppNavigation(){
@@ -2695,15 +2295,24 @@ public class MainActivity extends Activity {
     }
 
     private void focusSectionContent(){
-        if(tvPanelShown()){if(tvOverviewGuide!=null)tvOverviewGuide.focusChannels();else if(tvMain!=null)tvMain.requestFocusFromTouch();}
+        if(cover!=null){if(tvTimeline!=null)tvTimeline.focusFilters();else cover.requestFocus();}
+        else if(tvPanelShown()){if(tvChans.isEmpty() || !tvFocusFilters())tvFocusContent();}
         else if(sectionFocus!=null && sectionFocus.isShown())sectionFocus.requestFocusFromTouch();
         else if(firstTile!=null)firstTile.requestFocusFromTouch();
     }
 
     private void showSection(int section) {
         tvCancelNumberEntry();
-        tvCloseTimeline();
         if (isFinishing() || switchingSection) return;
+        if (section == AppNavigation.GUIDE) {
+            if (tvTimeline != null) { focusSectionContent(); return; }
+            // Над отворен сайт, филм или радио няма програма: отдолу се отваря „Телевизия“.
+            if (!tvMode && (web != null || nativeActive())) showSection(SECTION_TV);
+            tvLoad();
+            if (!tvChans.isEmpty()) { tvShowTimeline(null); return; }
+            section = SECTION_TV;
+        }
+        closeCover();
         if(section==appSection && tvPanelShown()){
             focusSectionContent();return;
         }
@@ -2725,8 +2334,7 @@ public class MainActivity extends Activity {
     private void fillMenu() {
         if (menu == null) return;
         menu.removeAllViews();
-        capCache = null; cacheSub = null; autoSub = null;
-        heroView = null; firstTile = null;
+        capCache = null; cacheSub = null; autoSub = null; memoryText = null; firstTile = null;
         if (appBar != null) appBar.setSection(appSection);
         boolean busy = tvMode || nativeActive() || web != null;
         if (appSection == SECTION_TV) {
@@ -2734,8 +2342,10 @@ public class MainActivity extends Activity {
             return;
         }
         if (!busy) menuHolder.setVisibility(View.VISIBLE);
-        menu.setGravity(Gravity.TOP);
-        menu.setPadding(u(54),u(128),u(54),u(56));
+        if (refocusTag == null) menuHolder.scrollTo(0, 0);
+        homeHero = null;
+        movieBrowser = null;
+        menu.setPadding(u(54), u(124), u(54), u(56));
         if (appSection == SECTION_HOME) fillHomePage();
         else if (appSection == SECTION_MOVIES) fillMoviesPage();
         else if (appSection == SECTION_RADIO) fillRadioPage();
@@ -2743,8 +2353,10 @@ public class MainActivity extends Activity {
         else fillSitesPage();
         final String keepFocus = refocusTag;
         refocusTag = null;
+        // Веднага, за да не избере системата друг ред, преди страницата да е подредена.
+        if (keepFocus == null && cover == null && !busy && firstTile != null) firstTile.requestFocus();
         menu.post(() -> {
-            if (menuHolder.getVisibility() != View.VISIBLE) return;
+            if (cover != null || menuHolder.getVisibility() != View.VISIBLE) return;
             View target = keepFocus == null ? null : menu.findViewWithTag(keepFocus);
             if (target != null) target.requestFocus();
             else if (firstTile != null) firstTile.requestFocus();
@@ -2752,456 +2364,537 @@ public class MainActivity extends Activity {
         updateState();
     }
 
+    // ---------- „Начало“ ----------
+
+    private TvHero homeHero;
+    private TvShelf homeContinue, homeFavourites, homeNow, homeFilms;
+    private List<MovieCatalog.Movie> homeNewest = Collections.emptyList();
+    private TvChan homeChannel;
+
+    // Без isShown(): при пускане и при връщане страницата се пълни, преди прозорецът да е видим.
+    private boolean homeShown() {
+        return appSection == SECTION_HOME && homeHero != null && !tvMode && web == null && !nativeActive()
+                && menuHolder != null && menuHolder.getVisibility() == View.VISIBLE;
+    }
+
     private void fillHomePage() {
-        pageTitle("Какво ще гледаме?", "Любимите канали и последното гледане — на едно място.");
         tvLoad();
-        TvChan last = tvById(prefs.getString("tvlast", ""));
-        if (last == null && !tvChans.isEmpty()) last = tvChans.get(0);
-        final TvChan channel = last;
-        EpgGuide.Event event = channel == null ? null : homeEvent(channel);
-
-        FrameLayout hero = new FrameLayout(this);
-        hero.setBackground(TvTheme.hero(u(22)));
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setGravity(Gravity.CENTER_VERTICAL);
-        content.setPadding(u(34), u(26), u(350), u(26));
-        content.addView(text(channel == null ? "ТВОЯТА ТЕЛЕВИЗИЯ" : "ПРОДЪЛЖИ ГЛЕДАНЕТО",
-                16, TvTheme.BLUE_LIGHT, Typeface.DEFAULT_BOLD, true));
-        content.addView(text(channel == null ? "Избери първите си канали" : channel.name,
-                44, TvTheme.TEXT, Typeface.DEFAULT_BOLD, true), lpTopW(MP, WC, u(10)));
-        TextView heroLine = text(event == null ? "Телевизия на живо, когато поискаш" : event.title,
-                23, TvTheme.TEXT, tfMedium, false);
-        heroLine.setMaxLines(2); heroLine.setEllipsize(TextUtils.TruncateAt.END);
-        content.addView(heroLine, lpTopW(MP, WC, u(10)));
-        TextView time = text(event == null ? "" : tvEventTime(event), 17, TvTheme.MUTED, tfMedium, true);
-        content.addView(time, lpTopW(MP, WC, u(5)));
-        LinearLayout buttons = new LinearLayout(this);
-        buttons.setClipChildren(false); buttons.setClipToPadding(false);
-        View watch = tvDashboardPill(IC_PLAY, channel == null ? "Добави канали" : "Гледай сега",
-                () -> { if (channel == null) { showSection(SECTION_TV); tvAddFromSite(); }
-                        else tvTuneUser(channel, -1); });
-        watch.setTag("home:continue"); watch.setBackground(TvTheme.control(U, true));
-        watch.setOnFocusChangeListener(TvTheme::focus);
-        watch.setContentDescription(channel == null ? "Добави канали" : "Продължи гледането на " + channel.name);
-        buttons.addView(watch, lp(u(250), u(56)));
-        View guide = tvDashboardPill(IC_CLOCK, "ТВ програма", () -> { showSection(SECTION_TV); tvShowTimeline(); });
-        LinearLayout.LayoutParams gl = lp(u(230), u(56)); gl.leftMargin = u(16);
-        buttons.addView(guide, gl);
-        content.addView(buttons, lpTopW(MP, WC, u(20)));
-        hero.addView(content, new FrameLayout.LayoutParams(MP, MP));
-        if (channel != null) {
-            TvPlate logo = new TvPlate(this, 30, 22, true);
-            logo.showNameWhileLoading = true; logo.setChan(channel.name);
-            FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(u(260), u(150), Gravity.END | Gravity.CENTER_VERTICAL);
-            logoLp.rightMargin = u(40); hero.addView(logo, logoLp);
+        homeChannel = tvLastChan();
+        menu.setPadding(0, u(112), 0, u(40)); // редовете с карти са широки колкото екрана
+        homeHero = new TvHero(this, U, (canvas, edges, radius, name, waiter) -> tvDrawPlate(canvas, edges, radius, name, waiter, true));
+        LinearLayout.LayoutParams wide = lp(MP, u(340));
+        wide.leftMargin = wide.rightMargin = u(54);
+        menu.addView(homeHero, wide);
+        if (homeChannel == null) {
+            homeHero.set("ЗАПОЧНИ ОТТУК", "Добави каналите си", "Избери ги от готовия списък или ги запази от сайт.", -1, "");
+            firstTile = homeHero.addButton("Добави канали", true, () -> { showSection(SECTION_TV); tvAddFromSite(); });
+        } else {
+            firstTile = homeHero.addButton("▶  Гледай", true, () -> tvTuneUser(homeChannel, -1));
+            homeHero.addButton("Програма", false, () -> tvShowTimeline(homeChannel.id));
         }
-        menu.addView(hero, lpTopW(MP, u(300), u(24)));
-        homeChannel = channel; homeProgrammeTitle = heroLine; homeProgrammeTime = time;
-        firstTile = watch;
-        if (event == null && channel != null) homeEpgFromCache(channel, heroLine, time);
+        firstTile.setTag("home:continue");
+        TvShelf.Actions channels = new TvShelf.Actions() {
+            @Override public void open(TvShelf.Card card) { tvTuneUser((TvChan) card.data, -1); }
+            @Override public void hold(TvShelf.Card card) { homeChannelOptions((TvChan) card.data); }
+        };
+        MovieBrowser.Posters posters = new MovieBrowser.Posters(this, U);
+        homeFavourites = homeShelf(new TvShelf(this, U, "Любими канали", 232, 130, 1,
+                (canvas, edges, radius, card, row) -> tvDrawPlate(canvas, edges, radius, card.title, row, true), channels));
+        homeContinue = homeShelf(new TvShelf(this, U, "Продължи гледането", 172, 258, 1, posters, new TvShelf.Actions() {
+            @Override public void open(TvShelf.Card card) { movieDetails(((MovieHistory.Recent) card.data).movie, 0); }
+            @Override public void hold(TvShelf.Card card) { movieRecentOptions((MovieHistory.Recent) card.data); }
+        }));
+        homeNow = homeShelf(new TvShelf(this, U, "Сега по телевизията", 296, 166, 1, this::homeDrawProgramme, channels));
+        homeFilms = homeShelf(new TvShelf(this, U, "Нови филми", 172, 258, 1, posters, card -> movieDetails((MovieCatalog.Movie) card.data, 0)));
+        homeMovies();
+        minuteTick();
+        IO.execute(() -> {
+            List<MovieCatalog.Movie> list = MovieStore.newest(this);
+            ui.post(() -> { homeNewest = list; if (homeHero != null) homeMovies(); });
+        });
+    }
 
-        ArrayList<TvChan> favourites = new ArrayList<>(), recent = new ArrayList<>();
+    private void homeMovies() {
+        if (movieHistory == null) movieHistory = new MovieHistory(prefs);
+        List<TvShelf.Card> recent = MovieBrowser.cards(movieHistory.recent()), films = new ArrayList<>();
+        for (MovieCatalog.Movie movie : homeNewest) films.add(MovieBrowser.card(movie, true));
+        homeContinue.setCards(recent);
+        homeContinue.setVisibility(recent.isEmpty() ? View.GONE : View.VISIBLE);
+        homeFilms.setCards(films);
+        homeFilms.setVisibility(films.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private TvShelf homeShelf(TvShelf shelf) {
+        menu.addView(shelf, lpTopW(MP, WC, u(14)));
+        return shelf;
+    }
+
+    // Карта на предаване: снимката му с логото на канала в ъгъла, а без снимка - само логото.
+    private final Paint homePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF homeBox = new RectF();
+    private void homeDrawProgramme(Canvas canvas, RectF edges, float radius, TvShelf.Card card, View row) {
+        MovieArtwork.Picture picture = MovieArtwork.get(this).get(card.image, u(296), row);
+        String name = ((TvChan) card.data).name;
+        if (picture == null) { tvDrawPlate(canvas, edges, radius, name, row, true); return; }
+        picture.draw(canvas, homePaint, edges, radius);
+        float gap = 9 * U;
+        homeBox.set(edges.left + gap, edges.top + gap, edges.left + gap + 80 * U, edges.top + gap + 45 * U);
+        tvDrawPlate(canvas, homeBox, 7 * U, name, row, true);
+    }
+
+    // Това, което се мени с времето: предаванията и колко от тях е минало.
+    private void homeRefresh() {
+        long now = System.currentTimeMillis();
+        if (homeChannel != null) {
+            EpgGuide.Event event = homeEvent(homeChannel);
+            homeHero.set(homeChannel.last > 0 ? "ПОСЛЕДНО ГЛЕДАН КАНАЛ" : "СЕГА ПО ТЕЛЕВИЗИЯТА", event == null ? homeChannel.name : event.title,
+                    event == null ? "Телевизия на живо" : homeChannel.name + "   ·   " + tvEventTime(event) + "   ·   " + TvTheme.left(event.end - now),
+                    event == null ? -1 : tvEventProgress(event) / 1000f, event == null ? "" : event.description);
+            homeHero.setPicture(event == null ? "" : event.image, homeChannel.name);
+        }
+        ArrayList<TvChan> recent = new ArrayList<>(), others = new ArrayList<>();
+        ArrayList<TvShelf.Card> favourites = new ArrayList<>(), live = new ArrayList<>();
         for (TvChan c : tvChans) {
-            if (prefs.getBoolean("tvfav:" + c.id, false)) favourites.add(c);
-            if (c.last > 0 && c != channel) recent.add(c);
+            if (prefs.getBoolean("tvfav:" + c.id, false)) {
+                EpgGuide.Event event = homeEvent(c);
+                TvShelf.Card card = new TvShelf.Card(c.id, c.name, event == null ? "На живо" : event.title);
+                card.data = c; if (event != null) card.progress = tvEventProgress(event) / 1000f;
+                favourites.add(card);
+            } else if (c != homeChannel) (c.last > 0 ? recent : others).add(c);
         }
         Collections.sort(recent, (a, b) -> Long.compare(b.last, a.last));
-        if (!favourites.isEmpty()) homeChannelRow("Любими канали", favourites);
-        if (!recent.isEmpty()) homeChannelRow("Последно гледани", recent);
-        if (favourites.isEmpty() && recent.isEmpty() && !tvChans.isEmpty()) homeChannelRow("Избери канал", tvChans);
-
-        LinearLayout shortcuts = new LinearLayout(this);
-        shortcuts.setClipChildren(false); shortcuts.setClipToPadding(false);
-        int[] icons = {IC_TV, IC_FILM, IC_MONITOR, IC_RADIO};
-        int[] sections = {SECTION_TV, SECTION_MOVIES, SECTION_SITES, SECTION_RADIO};
-        String[] names = {"Всички канали", "Филми", "Сайтове", "Радио"};
-        for (int i = 0; i < names.length; i++) {
-            final int section = sections[i];
-            View shortcut = tvDashboardPill(icons[i], names[i], () -> showSection(section));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, u(56), 1f);
-            if (i > 0) lp.leftMargin = u(16);
-            shortcuts.addView(shortcut, lp);
+        recent.addAll(others);
+        for (TvChan c : recent) {
+            EpgGuide.Event event = homeEvent(c);
+            if (event == null) continue;
+            TvShelf.Card card = new TvShelf.Card(c.id, event.title, c.name + "  ·  до " + tvClock(event.end));
+            card.data = c; card.image = event.image; card.progress = tvEventProgress(event) / 1000f;
+            live.add(card);
+            if (live.size() == 30) break;
         }
-        menu.addView(shortcuts, lpTopW(MP, WC, u(25)));
-        menu.addView(text("0–9  Канал по номер     OK  Отвори     MENU  Всички раздели",
-                16, TvTheme.MUTED, tfMedium, true), lpTopW(MP, WC, u(22)));
+        // Без програма остават самите канали.
+        if (live.isEmpty()) for (TvChan c : recent) {
+            TvShelf.Card card = new TvShelf.Card(c.id, c.name, "");
+            card.data = c; live.add(card);
+            if (live.size() == 30) break;
+        }
+        homeFavourites.setCards(favourites);
+        homeFavourites.setVisibility(favourites.isEmpty() ? View.GONE : View.VISIBLE);
+        homeNow.setName(live.isEmpty() || live.get(0).progress < 0 ? "Канали" : "Сега по телевизията");
+        homeNow.setCards(live);
+        homeNow.setVisibility(live.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
-    private void homeChannelRow(String title, List<TvChan> channels) {
-        menu.addView(text(title, 25, TvTheme.TEXT, Typeface.DEFAULT_BOLD, true), lpTopW(MP, WC, u(24)));
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false); scroll.setClipToPadding(false);
-        LinearLayout row = new LinearLayout(this);
-        row.setClipChildren(false); row.setClipToPadding(false); row.setPadding(u(5), u(6), u(5), u(6));
-        for (int i = 0; i < Math.min(channels.size(), 12); i++) {
-            final TvChan channel = channels.get(i);
-            LinearLayout tile = new LinearLayout(this);
-            tile.setOrientation(LinearLayout.VERTICAL); tile.setPadding(u(18), u(14), u(18), u(14));
-            tile.setFocusable(true); tile.setClickable(true); tile.setBackground(TvTheme.control(U, false));
-            tile.setOnFocusChangeListener(TvTheme::focus);
-            tile.setOnClickListener(v -> tvTuneUser(channel, -1));
-            int number = tvChans.indexOf(channel) + 1;
-            tile.setContentDescription("Канал " + number + ", " + channel.name);
-            tile.addView(text(String.format(Locale.ROOT, "%03d", number), 15, TvTheme.BLUE_LIGHT, tfMedium, true));
-            tile.addView(text(channel.name, 25, TvTheme.TEXT, Typeface.DEFAULT_BOLD, true), lpTopW(MP, WC, u(8)));
-            EpgGuide.Event event = homeEvent(channel);
-            TextView programme = text(event == null ? "Телевизия на живо" : event.title, 17, TvTheme.MUTED, tfMedium, true);
-            programme.setEllipsize(TextUtils.TruncateAt.END);
-            tile.addView(programme, lpTopW(MP, WC, u(6)));
-            LinearLayout.LayoutParams lp = lp(u(235), u(128)); lp.rightMargin = u(14);
-            row.addView(tile, lp);
-        }
-        scroll.addView(row); menu.addView(scroll, lpTopW(MP, WC, u(8)));
+    private void homeChannelOptions(final TvChan c) {
+        LinearLayout card = tvCard(c.name, null);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL); list.setClipChildren(false);
+        final String key = "tvfav:" + c.id;
+        final boolean favourite = prefs.getBoolean(key, false);
+        View first = tvChoice(null, "Гледай", null, 1, () -> { tvDialogClose(); tvTuneUser(c, -1); });
+        list.addView(first, lp(MP, u(62)));
+        list.addView(tvChoice(null, favourite ? "Махни от любимите" : "Добави в любимите", null, 0, () -> {
+            tvDialogClose(); prefs.edit().putBoolean(key, !favourite).apply(); if (homeShown()) homeRefresh();
+        }), lpTopW(MP, u(62), u(10)));
+        list.addView(tvChoice(null, "Програма на канала", null, 0, () -> { tvDialogClose(); tvShowTimeline(c.id); }), lpTopW(MP, u(62), u(10)));
+        list.addView(tvChoice(null, "Управление на канала", "източници, име, номер", 0, () -> { tvDialogClose(); tvChannelMenu(c); }), lpTopW(MP, u(62), u(10)));
+        card.addView(list, lpTopW(MP, WC, u(22)));
+        tvDialogShow(card, 700, first);
     }
-
-    // Програмата на началния екран: от вече свалената (без мрежа) и само за последния канал.
-    private EpgGuide homeGuide;
-    private TvChan homeChannel;
-    private TextView homeProgrammeTitle, homeProgrammeTime;
-    private final Runnable homeProgrammeTick = new Runnable() {
-        @Override public void run() {
-            ui.removeCallbacks(this);
-            if (appSection != SECTION_HOME || tvMode || nativeActive() || web != null
-                    || menuHolder == null || !menuHolder.isShown() || homeChannel == null) return;
-            EpgGuide.Event event = homeEvent(homeChannel);
-            homeProgrammeTitle.setText(event == null ? "Телевизия на живо, когато поискаш" : event.title);
-            homeProgrammeTime.setText(event == null ? "" : tvEventTime(event));
-            ui.postDelayed(this, 60000 - System.currentTimeMillis() % 60000 + 200);
-        }
-    };
-    private String homeGuideFor = "";
-    private long homeGuideTryAt;
-    private boolean homeGuideBusy;
 
     private EpgGuide.Event homeEvent(TvChan channel) {
-        long now = System.currentTimeMillis();
-        if (tvGuide != null) {
-            EpgGuide.Event e = tvGuide.current(channel.name, now);
-            if (e != null) return e;
-        }
-        return homeGuide != null && homeGuideFor.equals(channel.name) ? homeGuide.current(channel.name, now) : null;
+        return tvGuide == null ? null : tvGuide.current(channel.name, System.currentTimeMillis());
     }
 
-    private void homeEpgFromCache(final TvChan channel, final TextView heroLine, final TextView sideLine) {
-        final String name = channel.name;
-        long t = SystemClock.elapsedRealtime();
-        if (homeGuideBusy || (homeGuideFor.equals(name) && t - homeGuideTryAt < 10L * 60 * 1000)) return;
-        homeGuideBusy = true;
-        homeGuideFor = name;
-        homeGuideTryAt = t;
-        ArrayList<String> names = new ArrayList<>();
-        names.add(name);
-        EpgLoader homeLoader = new EpgLoader();
-        homeLoader.setTiming((what, ms) -> journalAt("P", ms, "", "", what + " (начален екран)"));
-        homeLoader.loadCached(getCacheDir(), names, (guide, error) -> ui.post(() -> {
-            homeGuideBusy = false;
-            if (guide == null || isFinishing()) return;
-            homeGuide = guide;
-            if (appSection != SECTION_HOME || heroLine.getParent() == null) return;
-            EpgGuide.Event e = guide.current(name, System.currentTimeMillis());
-            if (e == null) return;
-            heroLine.setText(e.title);
-            sideLine.setText(tvEventTime(e));
-        }));
+    // В началото на всяка минута се обновяват предаванията на екрана, който се вижда.
+    private final Runnable minuteRun = this::minuteTick;
+    private void minuteTick() {
+        ui.removeCallbacks(minuteRun);
+        boolean home = homeShown();
+        if (isFinishing() || !memoryForeground || !home && !tvPanelShown() && !tvListShown() && tvTimeline == null) return;
+        if (home) homeRefresh();
+        if (tvOverviewGuide != null) tvOverviewGuide.refresh();
+        if (tvPlayerGuide != null) tvPlayerGuide.refresh();
+        if (tvTimeline != null) tvTimeline.refresh();
+        tvEpgLoad();
+        ui.postDelayed(minuteRun, 60000 - System.currentTimeMillis() % 60000 + 150);
     }
 
-    private TextView pageTitle(String title, String subtitle) {
-        TextView heading = text(title, 38, TvTheme.TEXT, Typeface.DEFAULT_BOLD, true);
-        menu.addView(heading);
-        TextView sub = text(subtitle, 18, TvTheme.MUTED, tfMedium, false);
-        if(!subtitle.isEmpty())menu.addView(sub, lpTopW(MP, WC, u(10)));
-        return heading;
+    // Заглавие на страница и бутон вдясно.
+    private void pageHead(String title, View action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL); row.setClipChildren(false); row.setClipToPadding(false);
+        row.setPadding(u(54), 0, u(54), 0);
+        row.addView(text(title, 40, TvTheme.TEXT, tfCondBold, true), new LinearLayout.LayoutParams(0, WC, 1));
+        if (action != null) { action.setOnFocusChangeListener(TvTheme::focus); row.addView(action, lp(WC, u(56))); }
+        menu.addView(row, lp(MP, u(60)));
+    }
+    private TextView filterChip(String title, boolean selected, Runnable action) {
+        TextView b = TvTheme.button(this, U, title, false, action);
+        b.setFocusableInTouchMode(true);
+        TvTheme.chip(b, U, selected);
+        return b;
     }
 
-    private int siteFilter=-1;
-    private View sectionHeader(String title,View action){
-        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(text(title,38,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true),new LinearLayout.LayoutParams(0,WC,1));
-        if(action!=null)row.addView(action,lp(WC,u(48)));menu.addView(row,lp(MP,u(60)));return row;
-    }
-    private TextView filterChip(String title,boolean selected,Runnable action){
-        TextView b=text(title,19,TvTheme.TEXT,tfMedium,true);b.setGravity(Gravity.CENTER);b.setPadding(u(22),0,u(22),0);b.setFocusable(true);b.setFocusableInTouchMode(true);b.setClickable(true);b.setBackground(TvTheme.control(U,selected));b.setOnClickListener(v->action.run());return b;
-    }
-    private void showManualSites(int family){siteFilter=family;showSection(SECTION_SITES);}
+    // ---------- „Сайтове“ ----------
+
     private void fillSitesPage() {
-        View manualAddress = tvDashboardPill(IC_PLUS, "Отвори адрес", () -> askAddress());
-        sectionHeader("Моите сайтове", manualAddress);
-        menu.addView(text(sites.size() + " запазени сайта · OK за отваряне",
-                19, TvTheme.MUTED, tfMedium, true), lpTopW(MP, WC, u(7)));
+        menu.setPadding(0, u(120), 0, u(40));
+        View address = TvTheme.button(this, U, "＋  Отвори адрес", false, this::askAddress);
+        pageHead("Сайтове", address);
+        ArrayList<TvShelf.Card> recent = new ArrayList<>();
+        for (String[] page : loadRecent()) recent.add(ModuleBrowser.site(page, hostOf(page[1]), page[2]));
+        siteRow("Последно отваряни", recent, card -> openRecent((String[]) card.data));
+        String[] names = {"Телевизия", "Филми", "Радио", "Други"};
+        for (int i = 0; i < names.length; i++) siteRow(names[i], i);
+        if (firstTile == null) firstTile = address;
+    }
 
-        LinearLayout tabs = new LinearLayout(this);
-        String[] labels = {"Всички", "Телевизия", "Филмови сайтове", "Радио"};
-        for (int i = 0; i < labels.length; i++) {
-            final int family = i - 1;
-            final int chipIndex = i;
-            View tab = filterChip(labels[i], siteFilter == family, () -> {
-                siteFilter = family;
-                refocusTag = "chip:" + chipIndex;
-                fillMenu();
-            });
-            tab.setTag("chip:" + i);
-            LinearLayout.LayoutParams tl = lp(WC, u(49));
-            if (i > 0) tl.leftMargin = u(12);
-            tabs.addView(tab, tl);
-        }
-        menu.addView(tabs, lpTopW(MP, u(49), u(23)));
-        ArrayList<ModuleBrowser.Entry> entries = new ArrayList<>();
-        for (String[] site : sites) {
-            if (siteFilter >= 0 && family(groupOf(site)) != siteFilter) continue;
-            entries.add(new ModuleBrowser.Entry(site[0], hostOf(site[1]), groupOf(site),
-                    3, "Отвори сайта", () -> openSite(site), "", null));
-        }
-        ModuleBrowser browser = new ModuleBrowser(this, U, entries);
-        menu.addView(browser, lpTopW(MP, WC, u(23)));
-        firstTile = browser.first() != null ? browser.first() : manualAddress;
-        ArrayList<String[]> recent = loadRecent();
-        if (siteFilter < 0 && !recent.isEmpty()) {
-            menu.addView(text("Последно отваряни", 26, TvTheme.TEXT,
-                    Typeface.DEFAULT_BOLD, true), lpTopW(MP, WC, u(27)));
-            for (int i = 0; i < Math.min(4, recent.size()); i++) {
-                String[] entry = recent.get(i);
-                menu.addView(tvDashboardPill(IC_CLOCK, entry[0] + " · " + entry[2],
-                        () -> openRecent(entry)), lpTopW(MP, u(53), u(9)));
-            }
-        }
+    private void siteRow(String name, int family) {
+        ArrayList<TvShelf.Card> cards = new ArrayList<>();
+        for (String[] site : sites) if (family(groupOf(site)) == family) cards.add(ModuleBrowser.site(site, hostOf(site[1]), hostOf(site[1])));
+        siteRow(name, cards, card -> openSite((String[]) card.data));
+    }
+
+    private void siteRow(String name, List<TvShelf.Card> cards, TvShelf.Actions actions) {
+        if (cards.isEmpty()) return;
+        TvShelf row = homeShelf(new TvShelf(this, U, name, ModuleBrowser.WIDTH, ModuleBrowser.HEIGHT, 0, tiles(), actions));
+        row.setCards(cards);
+        if (firstTile == null) firstTile = row;
     }
 
     private void askAddress() {
-        EditText input = new EditText(this);
-        input.setSingleLine(true); input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        input.setText("https://"); input.setTextColor(TvTheme.TEXT);
-        new AlertDialog.Builder(this).setTitle("Отвори сайт").setView(input)
-                .setPositiveButton("Отвори", (d, w) -> {
-                    String url = input.getText().toString().trim();
-                    if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://" + url;
-                    if (Uri.parse(url).getHost() != null) openSite(new String[]{hostOf(url), url, "", "Сайтове"});
-                }).setNegativeButton("Отказ", null).show();
+        tvAskText("Отвори сайт", null, "https://", "https://", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, "Отвори", text -> {
+            String url = text.startsWith("http://") || text.startsWith("https://") ? text : "https://" + text;
+            if (Uri.parse(url).getHost() == null || Uri.parse(url).getHost().isEmpty()) return false;
+            openSite(new String[]{hostOf(url), url, "", "Сайтове"});
+            return true;
+        });
     }
 
-    private void addWebsiteGrid(LinearLayout parent, ArrayList<String[]> values) {
-        LinearLayout row = null;
-        for (int i = 0; i < values.size(); i++) {
-            if (i % 4 == 0) {
-                row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
-                parent.addView(row, lpTopW(MP, u(104), u(16)));
-            }
-            final String[] site = values.get(i);
-            LinearLayout tile = new LinearLayout(this); tile.setOrientation(LinearLayout.VERTICAL);
-            tile.setGravity(Gravity.CENTER_VERTICAL); tile.setPadding(u(22), u(14), u(22), u(14));
-            tile.setFocusable(true); tile.setClickable(true); tile.setTag("site:" + site[0]);
-            tile.setBackground(stateBg(TvTheme.SURFACE, TvTheme.SURFACE_ALT, TvTheme.BLUE_LIGHT, u(14), TvTheme.OUTLINE));
-            tile.addView(text(site[0], 23, TvTheme.TEXT, Typeface.DEFAULT_BOLD, true));
-            tile.addView(text(hostOf(site[1]), 15, TvTheme.MUTED, tfMedium, true), lpTopW(MP, WC, u(8)));
-            tile.setOnClickListener(v -> openSite(site));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, MP, 1f); if (i % 4 > 0) lp.leftMargin = u(14);
-            row.addView(tile, lp);
-            if (firstTile == null) firstTile = tile;
-        }
-        if (row != null) while (row.getChildCount() < 4) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-    }
+    // ---------- „Радио“ ----------
 
-    private RadioStation radioStation;
-    private LinearLayout radioLayer;
-    private TextView radioStatus, radioPlay;
+    private RadioStation radioStation; // станцията, която върви
+    private RadioPage radioLayer;
+    private TvShelf radioShelf;        // всички станции под нея
+    private LinearLayout radioPlay, radioFavourite;
     private Player.Listener radioListener;
-
-    private int radioFilter;
+    private final ArrayList<TvShelf> radioRows = new ArrayList<>(); // етикетът е жанрът; без етикет: любимите
 
     private void fillRadioPage() {
-        sectionHeader("Радио на живо", tvDashboardPill(IC_MONITOR,
-                "Сайтове за радио", () -> showManualSites(2)));
-        menu.addView(text("Избери станция. Задръж OK за оригиналния сайт.",
-                19, TvTheme.MUTED, tfMedium, false), lpTopW(MP, WC, u(8)));
+        menu.setPadding(0, u(112), 0, u(40));
+        RadioStation last = null;
+        for (RadioStation s : RadioStation.everything(prefs)) if (s.id.equals(prefs.getString("radiolast", ""))) last = s;
+        final RadioStation first = last != null ? last : RadioStation.queue(prefs).get(0);
+        TvHero hero = new TvHero(this, U, (canvas, edges, radius, id, waiter) -> tiles().draw(canvas, edges, radius, first, hostOf(first.website), waiter));
+        hero.set(last == null ? "РАДИО НА ЖИВО" : "ПОСЛЕДНО СЛУШАНА СТАНЦИЯ", first.name, first.genre, -1, "");
+        hero.setPicture("", first.id);
+        firstTile = hero.addButton("▶  Слушай", true, () -> playRadio(first));
+        hero.addButton("＋  Добави станция", false, this::radioAdd);
+        LinearLayout.LayoutParams wide = lp(MP, u(264)); wide.leftMargin = wide.rightMargin = u(54);
+        menu.addView(hero, wide);
+        TvShelf.Actions actions = new TvShelf.Actions() {
+            @Override public void open(TvShelf.Card card) { playRadio((RadioStation) card.data); }
+            @Override public void hold(TvShelf.Card card) { radioOptions((RadioStation) card.data); }
+        };
+        radioRows.clear();
+        for (int i = -1; i < RadioStation.GENRES.length; i++) {
+            String genre = i < 0 ? null : RadioStation.GENRES[i];
+            TvShelf row = homeShelf(new TvShelf(this, U, genre == null ? "Любими станции" : genre, ModuleBrowser.WIDTH, ModuleBrowser.HEIGHT, 0, tiles(), actions));
+            row.setTag(genre);
+            radioRows.add(row);
+        }
+        radioFill();
+        siteRow("Сайтове за радио", 2);
+    }
 
-        final RadioStation featured = radioStation == null
-                ? RadioStation.DEFAULTS[0] : radioStation;
-        LinearLayout feature = new LinearLayout(this);
-        feature.setOrientation(LinearLayout.HORIZONTAL);
-        feature.setGravity(Gravity.CENTER_VERTICAL);
-        feature.setPadding(u(31), u(17), u(26), u(17));
-        feature.setBackground(TvTheme.hero(u(18)));
-        LinearLayout labels = new LinearLayout(this);
-        labels.setOrientation(LinearLayout.VERTICAL);
-        labels.addView(text("♪  СЛУШАЙ НА ЖИВО", 17,
-                TvTheme.PLAYING, Typeface.DEFAULT_BOLD, true));
-        labels.addView(text(featured.name, 34, TvTheme.TEXT,
-                Typeface.DEFAULT_BOLD, true), lpTopW(MP, WC, u(10)));
-        labels.addView(text("Директен поток · управление с дистанционното",
-                18, TvTheme.MUTED, tfMedium, false), lpTopW(MP, WC, u(8)));
-        feature.addView(labels, new LinearLayout.LayoutParams(0, WC, 1f));
-        feature.addView(tvDashboardPill(IC_PLAY, "Слушай", () -> playRadio(featured)),
-                lp(u(202), u(57)));
-        menu.addView(feature, lpTopW(MP, u(165), u(22)));
+    private void radioFill() {
+        if (radioShelf != null) {
+            radioShelf.setCards(radioCards(RadioStation.queue(prefs)));
+            return;
+        }
+        for (TvShelf row : radioRows) {
+            ArrayList<RadioStation> stations = new ArrayList<>();
+            for (RadioStation s : RadioStation.everything(prefs)) if (row.getTag() == null ? RadioStation.favourite(prefs, s.id) : s.genre.equals(row.getTag())) stations.add(s);
+            if (stations.isEmpty() && row.isFocused()) firstTile.requestFocusFromTouch();
+            row.setCards(radioCards(stations));
+            row.setVisibility(stations.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+        keepInView();
+    }
 
-        LinearLayout tabs = new LinearLayout(this);
-        String[] names = {"Всички станции", "Музика", "Новини и говор"};
-        for (int i = 0; i < names.length; i++) {
-            final int f = i;
-            View chip = filterChip(names[i], radioFilter == f, () -> {
-                radioFilter = f;
-                refocusTag = "chip:" + f;
-                fillMenu();
+    private List<TvShelf.Card> radioCards(List<RadioStation> stations) {
+        ArrayList<TvShelf.Card> cards = new ArrayList<>();
+        for (RadioStation s : stations) cards.add(ModuleBrowser.station(s, hostOf(s.website), RadioStation.favourite(prefs, s.id)));
+        return cards;
+    }
+
+    // След като над избрания ред се появи или изчезне друг, избраният пак се вижда целият.
+    private void keepInView() {
+        menu.post(() -> {
+            View focused = menu.findFocus();
+            if (focused == null) return;
+            Rect edges = new Rect();
+            focused.getDrawingRect(edges);
+            focused.requestRectangleOnScreen(edges, true);
+        });
+    }
+
+    private void radioToggleFavourite(RadioStation s) {
+        prefs.edit().putBoolean("radiofav:" + s.id, !RadioStation.favourite(prefs, s.id)).apply();
+        radioFill();
+        radioPlaybackStatus();
+    }
+
+    // Задържане на OK върху станция или „Още“ при слушане.
+    private void radioOptions(final RadioStation s) {
+        final boolean playing = radioLayer != null, own = RadioStation.OWN.equals(s.genre);
+        LinearLayout card = tvCard(s.name, s.genre), list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL); list.setClipChildren(false);
+        if (!playing) list.addView(tvChoice(null, "Слушай", null, 1, () -> { tvDialogClose(); playRadio(s); }), lp(MP, u(62)));
+        list.addView(tvChoice(null, RadioStation.favourite(prefs, s.id) ? "Махни от любимите" : "Добави в любимите", null, playing ? 1 : 0, () -> { tvDialogClose(); radioToggleFavourite(s); }), lpTopW(MP, u(62), playing ? 0 : u(10)));
+        if (!s.website.isEmpty()) list.addView(tvChoice(null, "Отвори сайта", hostOf(s.website), 0, () -> { tvDialogClose(); openSite(new String[]{s.name, s.website, "", "Радио"}); }), lpTopW(MP, u(62), u(10)));
+        list.addView(tvChoice(null, "Смени адреса на потока", prefs.contains("radio:" + s.id) ? "сменен" : null, 0, () -> { tvDialogClose(); radioAddress(s); }), lpTopW(MP, u(62), u(10)));
+        if (playing) list.addView(tvChoice(null, "Всички раздели", null, 0, () -> { tvDialogClose(); showSectionMenu(); }), lpTopW(MP, u(62), u(10)));
+        if (own && !playing) list.addView(tvChoice(null, "Премахни станцията", null, 2, () -> { tvDialogClose(); RadioStation.remove(prefs, s); radioFill(); }), lpTopW(MP, u(62), u(10)));
+        list.addView(tvChoice(null, "Назад", null, 0, this::tvDialogClose), lpTopW(MP, u(62), u(10)));
+        card.addView(list, lpTopW(MP, WC, u(22)));
+        tvDialogShow(card, 720, list.getChildAt(0));
+    }
+
+    private static boolean webAddress(String text) {
+        Uri uri = Uri.parse(text);
+        return ("http".equals(uri.getScheme()) || "https".equals(uri.getScheme())) && uri.getHost() != null && !uri.getHost().isEmpty();
+    }
+
+    private void radioAddress(final RadioStation s) {
+        final String original = s.streams.get(0);
+        tvAskText("Адрес на потока", s.name + ". Ако го изтриеш, се връща вграденият адрес.", "https://", s.addresses(prefs).get(0), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, "Запази и пусни", text -> {
+            if (!text.isEmpty() && !webAddress(text)) { Toast.makeText(this, "Адресът трябва да започва с http:// или https://", Toast.LENGTH_LONG).show(); return false; }
+            radioResolve(text, address -> {
+                if (address.isEmpty() || address.equals(original)) prefs.edit().remove("radio:" + s.id).apply();
+                else prefs.edit().putString("radio:" + s.id, address).apply();
+                playRadio(s);
             });
-            chip.setTag("chip:" + i);
-            LinearLayout.LayoutParams cp = lp(WC, u(48));
-            if (i > 0) cp.leftMargin = u(13);
-            tabs.addView(chip, cp);
-        }
-        menu.addView(tabs, lpTopW(MP, u(48), u(22)));
-
-        ArrayList<ModuleBrowser.Entry> entries = new ArrayList<>();
-        for (RadioStation station : RadioStation.DEFAULTS) {
-            boolean news = "novanews".equals(station.id) || "sofia".equals(station.id);
-            if (radioFilter == 1 && news || radioFilter == 2 && !news) continue;
-            entries.add(new ModuleBrowser.Entry(station.name, "Натисни OK за слушане",
-                    "На живо", 2, "Слушай", () -> playRadio(station),
-                    "Отвори сайта", () -> openRadioWebsite(station)));
-        }
-        ModuleBrowser browser = new ModuleBrowser(this, U, entries);
-        menu.addView(browser, lpTopW(MP, WC, u(18)));
-        firstTile = browser.first();
-
-        ArrayList<String[]> manual = new ArrayList<>();
-        for (String[] site : sites) {
-            if (site.length > 3 && "Радио".equals(site[3])) manual.add(site);
-        }
-        if (!manual.isEmpty()) {
-            menu.addView(text("Радио сайтове", 27, TvTheme.TEXT,
-                    Typeface.DEFAULT_BOLD, true), lpTopW(MP, WC, u(30)));
-            addWebsiteGrid(menu, manual);
-        }
+            return true;
+        });
     }
 
-    private void openRadioWebsite(RadioStation station) {
-        openSite(new String[]{station.name, station.website, "", "Радио"});
+    // Адресите .pls и .m3u са списъци: потокът е записан вътре.
+    private void radioResolve(final String address, final TvNameCb done) {
+        if (!RadioStation.isList(address)) { ui.post(() -> done.done(address)); return; }
+        SITE_NET.execute(() -> {
+            String found = null;
+            try { found = RadioStation.firstAddress(new String(siteBytes(address, 100000), "UTF-8")); } catch (Exception ignored) {}
+            final String result = found == null ? address : found;
+            ui.post(() -> { if (!isFinishing()) done.done(result); });
+        });
     }
-    private void radioAdjacent(int direction){int current=0;for(int i=0;i<RadioStation.DEFAULTS.length;i++)if(RadioStation.DEFAULTS[i].id.equals(radioStation.id))current=i;playRadio(RadioStation.DEFAULTS[(current+direction+RadioStation.DEFAULTS.length)%RadioStation.DEFAULTS.length]);}
 
-    private void editRadioStream(RadioStation station) {
-        EditText input = new EditText(this); input.setSingleLine(true);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        input.setText(prefs.getString("radio:" + station.id, station.stream));
-        new AlertDialog.Builder(this).setTitle("Адрес на потока · " + station.name).setView(input)
-                .setPositiveButton("Запази и пусни", (d, w) -> {
-                    String value = input.getText().toString().trim();
-                    Uri uri = Uri.parse(value);
-                    if (("https".equals(uri.getScheme()) || "http".equals(uri.getScheme())) && uri.getHost() != null) {
-                        prefs.edit().putString("radio:" + station.id, value).apply(); playRadio(station);
-                    } else Toast.makeText(this, "Въведи валиден http или https адрес", Toast.LENGTH_LONG).show();
-                }).setNeutralButton("По подразбиране", (d,w) -> {
-                    prefs.edit().remove("radio:" + station.id).apply(); playRadio(station);
-                }).setNegativeButton("Отказ", null).show();
+    // Нова станция: по име от отворения указател radio-browser.info или по адрес на поток.
+    private void radioAdd() {
+        tvAskText("Добави станция", "Напиши името на радиото или адреса на потока му.", "Име или https://…", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, "Продължи", text -> {
+            if (text.length() < 2) return false;
+            if (webAddress(text)) radioResolve(text, this::radioName);
+            else ui.post(() -> radioSearch(text));
+            return true;
+        });
+    }
+
+    private void radioName(final String stream) {
+        tvAskText("Име на станцията", hostOf(stream), "Име", "", InputType.TYPE_CLASS_TEXT, "Добави и пусни", name -> {
+            if (name.isEmpty()) return false;
+            ui.post(() -> playRadio(RadioStation.add(prefs, name.length() > 40 ? name.substring(0, 40).trim() : name, stream, "")));
+            return true;
+        });
+    }
+
+    private void radioSearch(final String name) {
+        LinearLayout card = tvCard("Търся „" + name + "“…", "В отворения указател radio-browser.info.");
+        View cancel = tvTextButton("Отказ", 0, this::tvDialogClose);
+        card.addView(cancel, lpTopW(MP, u(60), u(22)));
+        tvDialogShow(card, 640, cancel);
+        final Dialog asked = tvDialog;
+        SITE_NET.execute(() -> {
+            List<RadioStation> stations = null;
+            for (String server : new String[]{"de1", "fi1"}) {
+                try {
+                    stations = RadioStation.found(new String(siteBytes("https://" + server + ".api.radio-browser.info/json/stations/search?hidebroken=true&order=votes&reverse=true&limit=60&name=" + Uri.encode(name), 2000000), "UTF-8"));
+                    break;
+                } catch (Exception ignored) {
+                    // следващият сървър
+                }
+            }
+            final List<RadioStation> found = stations;
+            ui.post(() -> {
+                if (isFinishing() || tvDialog != asked || asked == null) return; // отказано
+                tvDialogClose();
+                if (found == null) { showInfo("Добави станция", "Указателят не отговори. Опитай пак след малко или въведи адреса на потока."); return; }
+                if (found.isEmpty()) { showInfo("Добави станция", "Няма намерена станция „" + name + "“. Опитай с друго изписване, например на латиница."); return; }
+                ArrayList<String> labels = new ArrayList<>();
+                for (RadioStation s : found) if (labels.size() < 20) labels.add(s.name + (s.genre.isEmpty() ? "" : "   ·   " + s.genre));
+                tvChoose("Намерено за „" + name + "“", null, labels, -1, i -> {
+                    RadioStation s = found.get(i);
+                    playRadio(RadioStation.add(prefs, s.name, s.streams.get(0), s.website));
+                });
+            });
+        });
+    }
+
+    // ---- слушане ----
+
+    private int radioAddressAt, radioFails; // кой адрес се пробва и колко поредни неуспеха има
+    private boolean radioGaveUp;
+    private final Runnable radioRetryRun = this::radioStart;
+
+    private void playRadio(RadioStation station) {
+        if (radioLayer == null) radioOpen();
+        radioStation = station;
+        radioAddressAt = 0; radioFails = 0; radioGaveUp = false;
+        prefs.edit().putString("radiolast", station.id).apply();
+        radioLayer.show(station);
+        radioStart();
+        updateState();
     }
 
     @android.annotation.SuppressLint("UnsafeOptInUsageError")
-    private void playRadio(RadioStation station) {
-        teardownSite(); ensureLayers();
-        appSection = SECTION_RADIO; radioStation = station;
+    private void radioOpen() {
+        teardownSite();
+        ensureLayers();
+        if (movieStore != null) movieStore.pause();
+        appSection = SECTION_RADIO;
         menuHolder.setVisibility(View.GONE);
         nativeSurface.setVisibility(View.GONE);
         nativeLayer.setVisibility(View.VISIBLE);
-        radioLayer = new LinearLayout(this); radioLayer.setOrientation(LinearLayout.VERTICAL);
-        radioLayer.setGravity(Gravity.CENTER); radioLayer.setPadding(u(70),u(40),u(70),u(40));
-        radioLayer.setBackground(TvTheme.background());
-        TextView stationLogo=text(station.name.contains("NOVA")?"NOVA":station.name.contains("City")?"City":station.name.contains("БНР")?"БНР":"БГ",31,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true);stationLogo.setGravity(Gravity.CENTER);stationLogo.setBackground(TvTheme.panel(u(75),TvTheme.SURFACE_ALT,TvTheme.OUTLINE,U));radioLayer.addView(stationLogo,lp(u(150),u(150)));
-        radioLayer.addView(text(station.name, 46, TvTheme.TEXT, Typeface.DEFAULT_BOLD, true), lpTopW(WC,WC,u(24)));
-        radioStatus = text("Свързване…", 22, TvTheme.MUTED, tfMedium, false);
-        radioStatus.setGravity(Gravity.CENTER); radioLayer.addView(radioStatus,lpTopW(MP,u(70),u(18)));
-        LinearLayout controls = new LinearLayout(this); controls.setGravity(Gravity.CENTER);
-        radioPlay=text("Пауза / Пусни",20,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true);
-        radioPlay.setGravity(Gravity.CENTER);radioPlay.setPadding(u(24),0,u(24),0);
-        radioPlay.setFocusable(true);radioPlay.setClickable(true);
-        radioPlay.setBackground(TvTheme.control(U,true));
-        radioPlay.setOnClickListener(v->{if(player!=null){if(player.getPlayerError()!=null){radioRetries=0;radioGaveUp=false;radioRetryRun.run();return;}player.setPlayWhenReady(!player.getPlayWhenReady());radioPlaybackStatus();}});
-        controls.addView(tvDashboardPill(IC_DOWN,"Предишна",()->radioAdjacent(-1)),lp(WC,u(60)));
-        controls.addView(radioPlay,lp(WC,u(60)));
-        controls.addView(tvDashboardPill(IC_PLAY,"Следваща",()->radioAdjacent(1)),lp(WC,u(60)));
-        radioLayer.addView(controls,lpTopW(WC,u(60),u(26)));
-        controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER);
-        controls.addView(tvDashboardPill(IC_MONITOR,"Отвори сайта",()->openRadioWebsite(station)),lp(WC,u(60)));
-        controls.addView(tvDashboardPill(IC_SLIDERS,"Адрес на потока",()->editRadioStream(station)),lp(WC,u(60)));
-        controls.addView(tvDashboardPill(IC_HOME,"Станции",()->showSection(SECTION_RADIO)),lp(WC,u(60)));
-        controls.addView(tvDashboardPill(IC_CLOCK,"Таймер",()->chooseSleep()),lp(WC,u(60)));
-        controls.addView(tvDashboardPill(IC_BARS,"Меню",()->showSectionMenu()),lp(WC,u(60)));
-        radioLayer.addView(controls,lpTopW(MP,u(60),u(26)));
-        nativeLayer.addView(radioLayer,new FrameLayout.LayoutParams(MP,MP));
+        radioShelf = new TvShelf(this, U, "Станции", ModuleBrowser.WIDTH, ModuleBrowser.HEIGHT, 0, tiles(), new TvShelf.Actions() {
+            @Override public void open(TvShelf.Card card) { if (card.data != radioStation) playRadio((RadioStation) card.data); }
+            @Override public void hold(TvShelf.Card card) { radioToggleFavourite((RadioStation) card.data); }
+        });
+        radioFill();
+        radioPlay = (LinearLayout) tvBarButton(IC_PAUSE, "Пауза", this::radioToggle);
+        radioFavourite = (LinearLayout) tvBarButton(IC_STAR, "Любима", () -> { if (radioStation != null) radioToggleFavourite(radioStation); });
+        radioLayer = new RadioPage(this, U, (canvas, edges, radius, id, waiter) -> { if (radioStation != null) tiles().draw(canvas, edges, radius, radioStation, hostOf(radioStation.website), waiter); }, radioShelf,
+                radioPlay, tvBarButton(IC_PREVIOUS, "Предишна", () -> radioAdjacent(-1)), tvBarButton(IC_NEXT, "Следваща", () -> radioAdjacent(1)), radioFavourite,
+                tvBarButton(IC_CLOCK, "Таймер", this::chooseSleep), tvBarButton(IC_SLIDERS, "Още", () -> { if (radioStation != null) radioOptions(radioStation); }));
+        nativeLayer.addView(radioLayer, new FrameLayout.LayoutParams(MP, MP));
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(12000).setReadTimeoutMs(15000).setUserAgent("TVSites Radio");
-        DefaultLoadControl load = new DefaultLoadControl.Builder().setBufferDurationsMs(5000,15000,500,1500)
+        DefaultLoadControl load = new DefaultLoadControl.Builder().setBufferDurationsMs(5000, 15000, 500, 1500)
                 .setTargetBufferBytes(1024 * 1024).setPrioritizeTimeOverSizeThresholds(false).build();
         player = new ExoPlayer.Builder(this).setLoadControl(load).setMediaSourceFactory(new DefaultMediaSourceFactory(http)).build();
-        radioRetries = 0; radioGaveUp = false;
-        ui.removeCallbacks(radioRetryRun);
         radioListener = new Player.Listener() {
             @Override public void onPlaybackStateChanged(int state) {
-                if (state == Player.STATE_READY) { radioRetries = 0; radioGaveUp = false; }
-                if (state == Player.STATE_ENDED) radioRetry();
+                if (state == Player.STATE_READY) { radioFails = 0; radioGaveUp = false; }
+                if (state == Player.STATE_ENDED) radioFailed();
                 radioPlaybackStatus();
             }
-            @Override public void onIsPlayingChanged(boolean playing) { radioPlaybackStatus(); }
-            @Override public void onPlayerError(PlaybackException error) { radioRetry(); radioPlaybackStatus(); }
+            @Override public void onPlayWhenReadyChanged(boolean play, int reason) { radioPlaybackStatus(); }
+            @Override public void onPlayerError(PlaybackException error) { radioFailed(); }
+            @Override public void onMediaMetadataChanged(androidx.media3.common.MediaMetadata sent) {
+                if (radioLayer != null && radioStation != null) radioLayer.setSong(radioStation.song(sent.title));
+            }
         };
         player.addListener(radioListener);
-        player.setMediaItem(MediaItem.fromUri(prefs.getString("radio:"+station.id,station.stream)));
-        player.prepare(); player.setPlayWhenReady(true);
-        radioPlay.requestFocus(); updateState();
+        radioLayer.focusFirst();
     }
 
-    private int radioRetries;
-    private boolean radioGaveUp;
-    private final Runnable radioRetryRun = new Runnable() {
-        @Override public void run() {
-            if (radioStation == null || player == null) return;
-            try {
-                player.setMediaItem(MediaItem.fromUri(prefs.getString("radio:" + radioStation.id, radioStation.stream)));
-                player.prepare();
-                player.setPlayWhenReady(true);
-            } catch (Exception ignored) {
-                // следващият опит или съобщението за недостъпен поток
-            }
-        }
-    };
-
-    // Прекъснат поток: до 3 нови опита (след 2, 4 и 6 секунди), после съобщение.
-    private void radioRetry() {
-        if (radioStation == null || player == null || radioGaveUp) return;
-        if (radioRetries >= 3) { radioGaveUp = true; return; }
-        radioRetries++;
+    private void radioStart() {
         ui.removeCallbacks(radioRetryRun);
-        ui.postDelayed(radioRetryRun, 2000L * radioRetries);
+        if (radioStation == null || player == null) return;
+        List<String> addresses = radioStation.addresses(prefs);
+        player.setMediaItem(MediaItem.fromUri(addresses.get(radioAddressAt % addresses.size())));
+        player.prepare();
+        player.setPlayWhenReady(true);
+        radioPlaybackStatus();
     }
 
-    @android.annotation.SuppressLint("UnsafeOptInUsageError")
-    private void radioPlaybackStatus() {
-        if(radioStation==null || player==null || radioStatus==null)return;
-        int state=player.getPlaybackState();
-        radioStatus.setText(player.getPlayerError()!=null?(radioGaveUp?"Потокът не е достъпен. Можеш да отвориш сайта.":"Връзката прекъсна. Опитвам отново ("+Math.max(1,radioRetries)+" от 3)…"):
-                state==Player.STATE_BUFFERING?"Свързване…":state==Player.STATE_READY?
-                (player.getPlayWhenReady()?"Слушаш на живо":"Пауза"):state==Player.STATE_ENDED?"Потокът приключи":"Свързване…");
-        if(radioPlay!=null)radioPlay.setText(player.getPlayWhenReady()?"❚❚ Пауза":"▶ Пусни");
+    // Потокът не се отвори или прекъсна: другите адреси на станцията, после пак отначало с по-дълго изчакване.
+    private void radioFailed() {
+        if (radioStation == null || player == null || radioGaveUp) return;
+        int count = radioStation.addresses(prefs).size();
+        radioFails++; radioAddressAt++;
+        radioGaveUp = radioFails >= Math.max(4, 2 * count);
+        ui.removeCallbacks(radioRetryRun);
+        if (!radioGaveUp) ui.postDelayed(radioRetryRun, radioFails < count ? 300 : 2000L * (radioFails - count + 1));
+        radioPlaybackStatus();
     }
+
+    // След пауза продължава от това, което се излъчва сега.
+    private void radioToggle() {
+        if (player == null || radioStation == null) return;
+        if (player.getPlayWhenReady() && !radioGaveUp) { ui.removeCallbacks(radioRetryRun); player.setPlayWhenReady(false); player.stop(); radioPlaybackStatus(); return; }
+        radioFails = 0; radioGaveUp = false;
+        radioStart();
+    }
+
+    private void radioAdjacent(int direction) {
+        List<RadioStation> stations = RadioStation.queue(prefs);
+        int at = 0;
+        for (int i = 0; i < stations.size(); i++) if (stations.get(i).id.equals(radioStation.id)) at = i;
+        playRadio(stations.get((at + direction + stations.size()) % stations.size()));
+    }
+
+    private void radioPlaybackStatus() {
+        if (radioStation == null || player == null || radioLayer == null) return;
+        boolean wanted = player.getPlayWhenReady() && !radioGaveUp, ready = player.getPlaybackState() == Player.STATE_READY;
+        if (radioGaveUp) radioLayer.setState("Станцията не се отваря в момента. Избери друга или опитай пак.", TvTheme.WARNING, false);
+        else if (!wanted) radioLayer.setState("ПАУЗА", TvTheme.MUTED, false);
+        else if (ready) radioLayer.setState("НА ЖИВО", TvTheme.PLAYING, true);
+        else radioLayer.setState(radioFails > 0 ? "Връзката прекъсна. Опитвам отново…" : "Свързване…", radioFails > 0 ? TvTheme.WARNING : TvTheme.MUTED, false);
+        ((IconView) radioPlay.getChildAt(0)).show(wanted ? IC_PAUSE : IC_PLAY);
+        ((TextView) radioPlay.getChildAt(1)).setText(wanted ? "Пауза" : "Пусни");
+        boolean favourite = RadioStation.favourite(prefs, radioStation.id);
+        TextView star = (TextView) radioFavourite.getChildAt(1);
+        star.setText(favourite ? "В любими" : "Любима");
+        star.setTextColor(favourite ? TvTheme.WARNING : TvTheme.TEXT);
+    }
+
+    // ---------- „Настройки“ ----------
 
     private void fillSettingsPage() {
-        pageTitle("Настройки", "Версия "+installedName());
-        String[] labels={"Качество на видеото","Таймер за заспиване","Провери за версия","Изчисти кеша","Автоматично чистене","Диагностика","Дневник на потоците","Изход"};
-        String[] details={"Автоматично или предпочитано качество","Спиране след избраното време","Обновяване на приложението","Ръчно освобождаване на памет",autoSubText(),"RAM, журнал и състояние","Спирания, сайтове и часове","Затваряне на приложението"};
-        int[] icons={IC_TV,IC_CLOCK,IC_REFRESH,IC_TRASH,IC_CHIP,IC_BARS,IC_PULSE,IC_POWER};
-        Runnable[] actions={()->tvQualityDialog(),()->chooseSleep(),()->checkUpdate(),()->clearCacheNow(),()->{toggleAutoCache();fillMenu();},()->showDiagnostics(),()->showJournal(),()->exitApp()};
-        LinearLayout row=null;
-        for(int i=0;i<labels.length;i++){
-            if(i%2==0){row=new LinearLayout(this);menu.addView(row,lpTopW(MP,u(108),u(18)));}
-            final int action=i;LinearLayout box=new LinearLayout(this);box.setGravity(Gravity.CENTER_VERTICAL);box.setPadding(u(26),u(19),u(26),u(19));box.setFocusable(true);box.setClickable(true);box.setBackground(TvTheme.control(U,false));box.addView(new IconView(this,icons[i],TvTheme.BLUE_LIGHT),lp(u(30),u(30)));
-            LinearLayout copy=new LinearLayout(this);copy.setOrientation(LinearLayout.VERTICAL);copy.addView(text(labels[i],23,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true));copy.addView(text(details[i],18,TvTheme.MUTED,tfMedium,true),lpTopW(MP,WC,u(8)));LinearLayout.LayoutParams copyLp=new LinearLayout.LayoutParams(0,WC,1);copyLp.leftMargin=u(22);box.addView(copy,copyLp);box.setOnClickListener(v->actions[action].run());LinearLayout.LayoutParams cell=new LinearLayout.LayoutParams(0,MP,1);if(i%2>0)cell.leftMargin=u(18);row.addView(box,cell);if(firstTile==null)firstTile=box;
+        menu.setPadding(0, u(120), 0, u(56));
+        pageHead("Настройки", null);
+        String quality = qualityName(videoQuality());
+        String[] names = {"Качество на видеото", "Таймер за заспиване", "Нова версия", "Изчисти кеша", "Автоматично чистене", "Дневник на потоците", "Диагностика", "Изход"};
+        String[] now = {quality.substring(0, 1).toUpperCase(Locale.ROOT) + quality.substring(1), sleepAt == 0 ? "Изключен" : "Остават " + sleepLabel().toLowerCase(Locale.ROOT),
+                updateAvail > 0 ? "Има версия 2." + updateAvail + ". Натисни OK за обновяване." : "Инсталирана е " + installedName() + ". Натисни OK за проверка.",
+                cacheSizeText == null ? "Освобождава място" : "Заема " + cacheSizeText, autoSubText(), "Спирания, сайтове и часове", "Памет и състояние на приложението", "Затваря приложението"};
+        int[] icons = {IC_MONITOR, IC_MOON, IC_REFRESH, IC_TRASH, IC_SPARK, IC_PULSE, IC_CHIP, IC_POWER};
+        Runnable[] actions = {this::tvQualityDialog, this::chooseSleep, () -> { if (updateAvail > 0) askUpdate(updateAvail, updateUrl); else checkUpdate(); }, this::clearCacheNow,
+                this::toggleAutoCache, this::showJournal, this::showDiagnostics, this::exitApp};
+        LinearLayout row = null;
+        for (int i = 0; i < names.length; i++) {
+            if (i % 2 == 0) {
+                row = new LinearLayout(this); row.setClipChildren(false); row.setClipToPadding(false); row.setPadding(u(54), 0, u(54), 0);
+                menu.addView(row, lpTopW(MP, u(112), u(i == 0 ? 26 : 18)));
+            }
+            int tint = updateAvail > 0 && i == 2 ? TvTheme.WARNING : TvTheme.BLUE_LIGHT;
+            TextView state = text(now[i], 19, TvTheme.MUTED, tfMedium, true);
+            View box = settingTile(icons[i], tint, names[i], state, actions[i]);
+            if (i == 3) cacheSub = state;
+            if (i == 4) autoSub = state;
+            if (i == 6) memoryText = state;
+            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, MP, 1); if (i % 2 > 0) cell.leftMargin = u(18);
+            row.addView(box, cell);
+            if (firstTile == null) firstTile = box;
         }
+        scanCache(false);
+        menu.post(this::updateAppMemory);
     }
 
-    private void tvCategories() {
-        ArrayList<String> labels = new ArrayList<>(); ArrayList<Integer> ids = new ArrayList<>();
-        labels.add("Всички канали"); ids.add(TV_HOME);
-        for (int i = 0; i < TV_CAT_NAMES.length; i++) if (tvCatCnt[i] > 0) { labels.add(TV_CAT_NAMES[i]); ids.add(i); }
-        new AlertDialog.Builder(this).setTitle("Категории").setItems(labels.toArray(new String[0]),
-                (d, which) -> { tvFavouritesOnly = false; tvSelect(ids.get(which));tvFillHead(""); }).show();
+    // Плочка: икона, име и какво е включено сега.
+    private View settingTile(int icon, int tint, String name, TextView state, final Runnable action) {
+        LinearLayout box = new LinearLayout(this), texts = new LinearLayout(this);
+        box.setGravity(Gravity.CENTER_VERTICAL); box.setPadding(u(28), 0, u(22), 0);
+        box.setFocusable(true); box.setClickable(true); box.setBackground(TvTheme.control(U, false)); box.setOnFocusChangeListener(TvTheme::focus);
+        box.addView(new IconView(this, icon, tint), lp(u(32), u(32)));
+        texts.setOrientation(LinearLayout.VERTICAL); texts.setDuplicateParentStateEnabled(true);
+        texts.addView(text(name, 24, TvTheme.TEXT, tfCondBold, true));
+        texts.addView(TvTheme.soft(state, tint == TvTheme.WARNING ? tint : TvTheme.MUTED), lpTopW(MP, WC, u(5)));
+        LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(0, WC, 1); wide.leftMargin = u(22);
+        box.addView(texts, wide);
+        box.setOnClickListener(v -> action.run());
+        return box;
     }
 
     private TvChan tvById(String id) {
@@ -3211,19 +2904,20 @@ public class MainActivity extends Activity {
 
     private TvGuidePanel newGuide(boolean overVideo) {
         return new TvGuidePanel(this, U, new TvGuidePanel.Actions() {
-            @Override public void watch(String id) {
-                TvChan c = tvById(id); if (c == null) return;
-                if (tvMode && c == tvCur && tvPlaying) { tvHideListNow(); tvShowBanner(4500, null); }
-                else tvTuneUser(c, -1);
-            }
+            @Override public void watch(String id) { tvWatch(tvById(id)); }
             @Override public void sources(String id) { TvChan c = tvById(id); if (c != null) tvChannelMenu(c); }
             @Override public void favourite(String id) {
                 String key = "tvfav:" + id; prefs.edit().putBoolean(key, !prefs.getBoolean(key, false)).apply();
                 if (overVideo) tvShowList(); else tvBuildContent();
             }
-            @Override public void menu() { focusAppNavigation(); }
-            @Override public void retry() { tvGuideLoadedAt=0; tvEpgLoad(); }
-            @Override public View logo(String name) { TvPlate logo = new TvPlate(MainActivity.this, 8, 5, !overVideo); logo.showNameWhileLoading=true; logo.setChan(name); return logo; }
+            @Override public void programme(String id, EpgGuide.Event event) { tvProgrammeDialog(tvById(id), event); }
+            @Override public void timeline() { tvShowTimeline(overVideo ? tvPlayerGuide.selection() : tvOverviewGuide.selection()); }
+            @Override public void menu() {
+                if (overVideo) { tvListFavourites = !tvListFavourites; tvShowList(); }
+                else if (!tvFocusFilters()) focusAppNavigation();
+            }
+            @Override public void retry() { tvGuideLoadedAt = 0; tvEpgLoad(); }
+            @Override public void logo(Canvas canvas, RectF edges, float radius, String name, View waiter) { tvDrawPlate(canvas, edges, radius, name, waiter, !overVideo); }
         }, overVideo);
     }
 
@@ -3399,18 +3093,7 @@ public class MainActivity extends Activity {
         long last = prefs.getLong("cacheAsk", 0);
         if (System.currentTimeMillis() - last < CACHE_ASK_EVERY_MS) return;
         prefs.edit().putLong("cacheAsk", System.currentTimeMillis()).apply();
-        new AlertDialog.Builder(MainActivity.this)
-                .setTitle("Кешът е голям")
-                .setMessage("Заема " + mb(size) + ". Да се изчисти ли? "
-                        + "Няма да изтрие сайтовете и входовете ти.")
-                .setPositiveButton("Изчисти", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int w) {
-                        clearCacheNow();
-                    }
-                })
-                .setNegativeButton("Не сега", null)
-                .show();
+        tvAsk("Кешът е голям", "Заема " + mb(size) + ". Да се изчисти ли? Няма да изтрие сайтовете и входовете ти.", "Изчисти", this::clearCacheNow, "Не сега");
     }
 
     // Сменя между нормална и мобилна версия за отворения сайт, запомня избора и презарежда.
@@ -3437,7 +3120,6 @@ public class MainActivity extends Activity {
                 : "Автоматичното чистене е изключено", Toast.LENGTH_SHORT).show();
         if (autoSub != null) autoSub.setText(autoSubText());
     }
-
 
     private void clearCacheNow() {
         clearCache(false);
@@ -3826,10 +3508,12 @@ public class MainActivity extends Activity {
         if(web==null || tvCapturing)return;
         if(websiteToolbar!=null)root.removeView(websiteToolbar);
         websiteToolbar=new LinearLayout(this);websiteToolbar.setGravity(Gravity.CENTER_VERTICAL);websiteToolbar.setPadding(u(32),0,u(32),0);websiteToolbar.setBackgroundColor(TvTheme.BACKGROUND);
-        websiteToolbar.addView(tvDashboardPill(IC_HOME,"Сайтове",()->showSection(SECTION_SITES)),lp(WC,u(48)));
-        websiteToolbar.addView(tvDashboardPill(IC_REFRESH,"",()->{if(web!=null)web.reload();}),lp(u(56),u(48)));
-        TextView address=text(curSiteName+" · "+(allowedHost==null?"":allowedHost),18,TvTheme.MUTED,tfMedium,true);address.setFocusable(true);address.setClickable(true);address.setPadding(u(16),0,u(16),0);address.setBackground(TvTheme.control(U,false));address.setOnClickListener(v->askAddress());LinearLayout.LayoutParams url=new LinearLayout.LayoutParams(0,u(48),1);url.leftMargin=u(12);url.rightMargin=u(12);websiteToolbar.addView(address,url);
-        websiteToolbar.addView(tvDashboardPill(IC_CURSOR,"Курсор",()->toggleCursor()),lp(WC,u(48)));websiteToolbar.addView(tvDashboardPill(IC_SLIDERS,"Опции",()->showLog()),lp(WC,u(48)));websiteToolbar.addView(tvDashboardPill(IC_BARS,"Меню",()->showSectionMenu()),lp(WC,u(48)));
+        websiteToolbar.setClipChildren(false);websiteToolbar.setClipToPadding(false);
+        TextView address=text(curSiteName+"   ·   "+(allowedHost==null?"":stripWww(allowedHost)),20,TvTheme.MUTED,tfMedium,true);
+        address.setGravity(Gravity.CENTER_VERTICAL);address.setFocusable(true);address.setClickable(true);address.setPadding(u(20),0,u(20),0);address.setBackground(TvTheme.control(U,false));address.setOnClickListener(v->askAddress());
+        View[] items={tvDashboardPill(IC_GRID,"Сайтове",()->showSection(SECTION_SITES)),tvDashboardPill(IC_REFRESH,"Презареди",()->{if(web!=null)web.reload();}),address,
+                tvDashboardPill(IC_CURSOR,"Курсор",()->toggleCursor()),tvDashboardPill(IC_SLIDERS,"Опции",()->showLog()),tvDashboardPill(IC_BARS,"Меню",()->showSectionMenu())};
+        for(int i=0;i<items.length;i++){LinearLayout.LayoutParams il=items[i]==address?new LinearLayout.LayoutParams(0,u(50),1f):lp(WC,u(50));if(i>0)il.leftMargin=u(12);websiteToolbar.addView(items[i],il);}
         root.addView(websiteToolbar,new FrameLayout.LayoutParams(MP,u(86),Gravity.TOP));FrameLayout.LayoutParams page=(FrameLayout.LayoutParams)web.getLayoutParams();page.topMargin=u(86);web.setLayoutParams(page);
     }
 
@@ -3904,12 +3588,9 @@ public class MainActivity extends Activity {
     }
 
     private void updateState() {
-        ui.removeCallbacks(homeProgrammeTick);
-        if (appSection == SECTION_HOME && !tvMode && web == null && !nativeActive()) {
-            ui.postDelayed(homeProgrammeTick, 60000 - System.currentTimeMillis() % 60000 + 200);
-        }
         if (appBar != null) {
             boolean viewing = movieActive!=null || tvMode || nativeActive() || (web != null && web.getVisibility() == View.VISIBLE) || customView != null;
+            if (cover != null && !coverBar) viewing = true;
             appBar.setVisibility(viewing ? View.GONE : View.VISIBLE);
             if (!viewing) appBar.bringToFront();
             updateAppMemory();
@@ -3945,7 +3626,7 @@ public class MainActivity extends Activity {
 
     private void buildLoadingUi() {
         splash = new FrameLayout(this);
-        splash.setBackground(pageBg());
+        splash.setBackground(TvTheme.background());
         splash.setVisibility(View.GONE);
         splashBox = new LinearLayout(this);
         splashBox.setOrientation(LinearLayout.VERTICAL);
@@ -3957,22 +3638,16 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         loadBar = new View(this);
-        loadBar.setBackgroundColor(C_AMBER);
+        loadBar.setBackgroundColor(TvTheme.BLUE);
         loadBar.setPivotX(0f);
         loadBar.setScaleX(0f);
         loadBar.setVisibility(View.GONE);
         root.addView(loadBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(4)));
 
-        hintChip = new TextView(this);
-        hintChip.setTextColor(Color.WHITE);
-        hintChip.setTextSize(17);
-        hintChip.setPadding(dp(26), dp(13), dp(26), dp(13));
-        GradientDrawable hb = new GradientDrawable();
-        hb.setColor(0xDD0B1020);
-        hb.setCornerRadius(dp(30));
-        hb.setStroke(dp(1), 0x55FFFFFF);
-        hintChip.setBackground(hb);
+        hintChip = text("", 21, TvTheme.TEXT, tfMedium, true);
+        hintChip.setPadding(u(30), u(15), u(30), u(15));
+        hintChip.setBackground(TvTheme.panel(u(12), 0xF0141C25, 0, 0));
         hintChip.setVisibility(View.GONE);
         FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -3985,26 +3660,16 @@ public class MainActivity extends Activity {
     private void showSplash(String name, String host) {
         if (splash == null) return;
         splashBox.removeAllViews();
-        splashBox.addView(makeIconTile(host, 0xFFF1F5FF, badgeColor(name), initial(name), dp(96), dp(24)),
-                new LinearLayout.LayoutParams(dp(96), dp(96)));
-        TextView t = new TextView(this);
-        t.setText(name);
-        t.setTextColor(Color.WHITE);
-        t.setTextSize(32);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(0, dp(22), 0, dp(2));
-        splashBox.addView(t);
-        TextView s = new TextView(this);
-        s.setText("Зареждане...");
-        s.setTextColor(C_MUTED);
-        s.setTextSize(17);
-        splashBox.addView(s);
-        ProgressBar pb = new ProgressBar(this);
-        pb.setIndeterminate(true);
-        pb.getIndeterminateDrawable().setColorFilter(C_AMBER, PorterDuff.Mode.SRC_IN);
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(44), dp(44));
-        plp.topMargin = dp(26);
-        splashBox.addView(pb, plp);
+        final TvShelf.Card card = ModuleBrowser.site(new String[]{name, ""}, host, host);
+        final RectF edges = new RectF();
+        splashBox.addView(new View(this) {
+            @Override protected void onDraw(Canvas canvas) { edges.set(0, 0, getWidth(), getHeight()); tiles().picture(canvas, edges, 16 * U, card, this); }
+        }, lp(u(432), u(240)));
+        ProgressBar wait = new ProgressBar(this);
+        wait.setIndeterminate(true);
+        wait.getIndeterminateDrawable().setColorFilter(TvTheme.BLUE, PorterDuff.Mode.SRC_IN);
+        splashBox.addView(wait, lpTopW(u(52), u(52), u(34)));
+        splashBox.addView(text("Зареждане…", 22, TvTheme.MUTED, tfMedium, true), lpTopW(WC, WC, u(12)));
 
         splash.animate().cancel();
         splash.setAlpha(1f);
@@ -4048,7 +3713,7 @@ public class MainActivity extends Activity {
         int n = prefs.getInt("hintCount3", 0);
         if (n >= 4) return;
         prefs.edit().putInt("hintCount3", n + 1).apply();
-        hintChip.setText("Назад — към менюто    •    Задръж OK — опции    •    Двойно OK — превъртане");
+        hintChip.setText("Назад  Към менюто        Задръж OK  Опции        Двойно OK  Превъртане");
         hintChip.animate().cancel();
         hintChip.setAlpha(0f);
         hintChip.setVisibility(View.VISIBLE);
@@ -4237,7 +3902,7 @@ public class MainActivity extends Activity {
     private void buildLogPanel() {
         logPanel = new LinearLayout(this);
         logPanel.setOrientation(LinearLayout.VERTICAL);
-        logPanel.setBackground(pageBg());
+        logPanel.setBackground(TvTheme.background());
 
         // Страница 1: плочки с опции.
         optPage = new ScrollView(this);
@@ -4247,7 +3912,7 @@ public class MainActivity extends Activity {
         optPage.setClipToPadding(false);
         optBox = new LinearLayout(this);
         optBox.setOrientation(LinearLayout.VERTICAL);
-        optBox.setClipChildren(false);
+        optBox.setClipChildren(false); optBox.setClipToPadding(false);
         optBox.setPadding(u(64), u(40), u(64), u(26));
         optPage.addView(optBox, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -4258,18 +3923,11 @@ public class MainActivity extends Activity {
         domPage = new LinearLayout(this);
         domPage.setOrientation(LinearLayout.VERTICAL);
         domPage.setPadding(u(64), u(40), u(64), u(26));
-        domPage.addView(text("Реклами и домейни", 44, Color.WHITE, tfCondBold, true));
-        TextView hint = text("Натисни домейн, за да го блокираш или разрешиш. После презареди страницата.",
-                17, C_MUTED, tfMedium, true);
-        hint.setPadding(0, u(6), 0, u(14));
-        domPage.addView(hint);
+        domPage.addView(text("Реклами и домейни", 44, TvTheme.TEXT, tfCondBold, true));
+        domPage.addView(text("Натисни домейн, за да го блокираш или разрешиш. После презареди страницата.", 20, TvTheme.MUTED, tfMedium, true), lpTopW(MP, WC, u(4)));
 
         logList = new ListView(this);
-        GradientDrawable sel = new GradientDrawable();
-        sel.setColor(0x22FFFFFF);
-        sel.setCornerRadius(u(16));
-        sel.setStroke(u(3), Color.WHITE);
-        logList.setSelector(sel);
+        logList.setSelector(TvTheme.panel(u(10), TvTheme.FILL, 0, 0));
         logList.setDividerHeight(0);
         logList.setVerticalScrollBarEnabled(false);
         logAdapter = new BaseAdapter() {
@@ -4311,13 +3969,10 @@ public class MainActivity extends Activity {
                 onLogItem(pos);
             }
         });
-        domPage.addView(logList, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        TextView foot = text("OK — блокирай или разреши      Назад — към опциите", 15, 0xFF8E9ABD,
-                tfMedium, true);
-        foot.setGravity(Gravity.CENTER);
-        foot.setPadding(0, u(12), 0, 0);
-        domPage.addView(foot);
+        LinearLayout.LayoutParams rows = new LinearLayout.LayoutParams(MP, 0, 1f);
+        rows.topMargin = u(22);
+        domPage.addView(logList, rows);
+        domPage.addView(text("OK  Блокирай или разреши        Назад  Към опциите", 18, TvTheme.MUTED, tfMedium, true), lpTopW(WC, WC, u(14)));
         domPage.setVisibility(View.GONE);
         logPanel.addView(domPage, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -4377,8 +4032,6 @@ public class MainActivity extends Activity {
         return s.length() > 70 ? s.substring(0, 67) + "..." : s;
     }
 
-    private static final int C_ON = 0xFF34D399;
-
     private void addNote(String text) {
         LogRow r = new LogRow();
         r.kind = LogRow.NOTE;
@@ -4402,56 +4055,6 @@ public class MainActivity extends Activity {
         return sleepAt == 0 ? "Изключен" : sleepLabel().toLowerCase(Locale.ROOT);
     }
 
-    private static String onOffWord(boolean on, String yes, String no) {
-        return on ? yes : no;
-    }
-
-    // Плочка с опция: икона, състояние (по желание), заглавие и кратко пояснение.
-    // style: 0 неутрално, 1 зелено, 2 кехлибарено.
-    private View optTile(String key, int icon, int bg, int fg, String title, String sub,
-                         String state, int style) {
-        LinearLayout t = new LinearLayout(this);
-        t.setOrientation(LinearLayout.VERTICAL);
-        t.setPadding(u(20), u(18), u(20), u(18));
-        t.setFocusable(true);
-        t.setClickable(true);
-        t.setTag(key);
-        t.setBackground(stateBg(C_PANEL, C_PANEL_FOCUS, Color.WHITE, u(26), C_PANEL_LINE));
-
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(iconCircle(icon, bg, fg, 52), lp(u(52), u(52)));
-        top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        if (state != null) {
-            int pbg = style == 1 ? C_GREEN_BG : style == 2 ? C_AMBER_FG : C_ICON_BG;
-            int pfg = style == 1 ? C_GREEN_FG : style == 2 ? 0xFF2B1B03 : 0xFFC7D2F5;
-            TextView pill = text(state, 15, pfg, Typeface.DEFAULT_BOLD, true);
-            pill.setGravity(Gravity.CENTER);
-            pill.setPadding(u(14), 0, u(14), 0);
-            GradientDrawable pg = new GradientDrawable();
-            pg.setColor(pbg);
-            pg.setCornerRadius(u(15));
-            pill.setBackground(pg);
-            top.addView(pill, lp(ViewGroup.LayoutParams.WRAP_CONTENT, u(30)));
-        }
-        t.addView(top);
-        t.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
-        t.addView(text(title, 21, Color.WHITE, Typeface.DEFAULT_BOLD, true));
-        t.addView(text(sub, 15, C_MUTED, tfMedium, true));
-
-        final String k = key;
-        t.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                runOption(k);
-            }
-        });
-        t.setTag(R_SCALE, 1.04f);
-        t.setOnFocusChangeListener(tileFocus);
-        return t;
-    }
-
     private View findByTag(View v, String key) {
         if (key.equals(v.getTag())) return v;
         if (v instanceof ViewGroup) {
@@ -4470,94 +4073,45 @@ public class MainActivity extends Activity {
         if (cur != null && cur.getTag() instanceof String) optKey = (String) cur.getTag();
         optBox.removeAllViews();
 
-        // Шапка: заглавие и полета за състояние.
         LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout tl = new LinearLayout(this);
         tl.setOrientation(LinearLayout.VERTICAL);
-        tl.addView(text("Опции", 48, Color.WHITE, tfCondBold, true));
-        TextView sub = text((allowedHost == null ? "" : stripWww(allowedHost) + " · ")
-                + "Версия " + installedName(), 18, C_MUTED, tfMedium, true);
-        sub.setPadding(0, u(8), 0, 0);
-        tl.addView(sub);
-        head.addView(tl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams gap = lp(ViewGroup.LayoutParams.WRAP_CONTENT, u(64));
-        gap.leftMargin = u(12);
-        head.addView(capsule(IC_CHIP, C_ICON_BG, C_ICON_FG, "Свободна памет", freeMemText()),
-                lp(ViewGroup.LayoutParams.WRAP_CONTENT, u(64)));
-        head.addView(capsule(IC_DB, C_ICON_BG, C_ICON_FG, "Кеш",
-                cacheSizeText != null ? cacheSizeText : "..."), gap);
-        LinearLayout.LayoutParams gap2 = lp(ViewGroup.LayoutParams.WRAP_CONTENT, u(64));
-        gap2.leftMargin = u(12);
-        head.addView(capsule(IC_MOON, sleepAt != 0 ? C_AMBER_BG : C_ICON_BG,
-                sleepAt != 0 ? C_AMBER_FG : C_ICON_FG, "Таймер",
-                sleepAt != 0 ? "Остават " + sleepState() : "Изключен"), gap2);
-        optBox.addView(head, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        tl.addView(text("Опции", 44, TvTheme.TEXT, tfCondBold, true));
+        tl.addView(text((allowedHost == null ? "" : stripWww(allowedHost) + "  ·  ") + "Версия " + installedName(), 20, TvTheme.MUTED, tfMedium, true), lpTopW(MP, WC, u(4)));
+        head.addView(tl, new LinearLayout.LayoutParams(0, WC, 1f));
+        head.addView(text("Свободна памет  " + freeMemText() + "        Кеш  " + (cacheSizeText != null ? cacheSizeText : "…"), 20, TvTheme.MUTED, tfMedium, true));
+        optBox.addView(head, lp(MP, WC));
 
-        // Плочки 4 x 2.
-        String modeName = "mobile".equals(curMode) ? "Мобилна" : "desktop".equals(curMode)
-                ? "Десктоп" : "Нормална";
-        final boolean curOn = cursorEnabled || cursorTemp;
-        View[] tiles = {
-                optTile("#reload", IC_REFRESH, C_ICON_BG, C_ICON_FG, "Презареди",
-                        "Опитай страницата пак", null, 0),
-                optTile("#search", IC_SEARCH, C_ICON_BG, C_ICON_FG, "Търси на сайта",
-                        "Отваря клавиатура", null, 0),
-                optTile("#mode", IC_MONITOR, C_ICON_BG, C_ICON_FG, "Версия на сайта",
-                        "Мобилната е по-лека", modeName, 0),
-                optTile("#cursor", IC_CURSOR, curOn ? C_GREEN_BG : C_ICON_BG,
-                        curOn ? C_GREEN_FG : C_ICON_FG, "Курсор",
-                        curOn ? "Стрелките го движат" : "Стрелките движат фокуса",
-                        cursorTemp && !cursorEnabled ? "Временно"
-                                : onOffWord(cursorEnabled, "Включен", "Изключен"), curOn ? 1 : 0),
-                optTile("#sleep", IC_MOON, sleepAt != 0 ? C_AMBER_BG : C_ICON_BG,
-                        sleepAt != 0 ? C_AMBER_FG : C_ICON_FG, "Таймер за заспиване",
-                        "Спира всичко след време", sleepState(), sleepAt != 0 ? 2 : 0),
-                optTile("#stats", IC_BARS, C_ICON_BG, C_ICON_FG, "Статистика",
-                        "Памет върху екрана", onOffWord(statsOn, "Включена", "Изключена"),
-                        statsOn ? 1 : 0),
-                optTile("#cache", IC_TRASH, C_ICON_BG, C_ICON_FG, "Изчисти кеша",
-                        "Освобождава място", cacheSizeText, 0),
-                optTile("#autocache", IC_SPARK, autoCacheOn() ? C_GREEN_BG : C_ICON_BG,
-                        autoCacheOn() ? C_GREEN_FG : C_ICON_FG, "Авто чистене",
-                        "Над 200 МБ кеш", onOffWord(autoCacheOn(), "Включено", "Изключено"),
-                        autoCacheOn() ? 1 : 0),
-        };
-        for (int r = 0; r < 2; r++) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setClipChildren(false);
-            for (int c = 0; c < 4; c++) {
-                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, u(150), 1f);
-                if (c > 0) tlp.leftMargin = u(16);
-                row.addView(tiles[r * 4 + c], tlp);
+        boolean pointer = cursorEnabled || cursorTemp;
+        String[] keys = {"#reload", "#search", "#mode", "#cursor", "#sleep", "#stats", "#cache", "#autocache"};
+        String[] names = {"Презареди", "Търси на сайта", "Версия на сайта", "Курсор", "Таймер за заспиване", "Статистика", "Изчисти кеша", "Автоматично чистене"};
+        String[] now = {"Опитай страницата пак", "Отваря клавиатура", "mobile".equals(curMode) ? "Мобилна, по-лека" : "desktop".equals(curMode) ? "Десктоп" : "Нормална",
+                !pointer ? "Изключен, стрелките избират" : cursorEnabled ? "Включен, стрелките го движат" : "Временно включен", sleepAt == 0 ? "Изключен" : "Остават " + sleepState(),
+                statsOn ? "Включена, памет на екрана" : "Изключена", cacheSizeText == null ? "Освобождава място" : "Заема " + cacheSizeText, autoSubText()};
+        int[] icons = {IC_REFRESH, IC_SEARCH, IC_MONITOR, IC_CURSOR, IC_MOON, IC_BARS, IC_TRASH, IC_SPARK};
+        boolean[] on = {false, false, false, pointer, sleepAt != 0, statsOn, false, autoCacheOn()};
+        LinearLayout row = null;
+        for (int i = 0; i < keys.length; i++) {
+            if (i % 4 == 0) {
+                row = new LinearLayout(this); row.setClipChildren(false); row.setClipToPadding(false);
+                optBox.addView(row, lpTopW(MP, u(108), u(i == 0 ? 30 : 16)));
             }
-            LinearLayout.LayoutParams rlp = lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            rlp.topMargin = u(r == 0 ? 28 : 16);
-            optBox.addView(row, rlp);
+            final String key = keys[i];
+            View tile = settingTile(icons[i], on[i] ? TvTheme.PLAYING : TvTheme.BLUE_LIGHT, names[i], text(now[i], 18, TvTheme.MUTED, tfMedium, true), () -> runOption(key));
+            tile.setTag(key);
+            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, MP, 1f); if (i % 4 > 0) cell.leftMargin = u(16);
+            row.addView(tile, cell);
         }
 
-        // Видео на страницата и реклами.
         LinearLayout panels = new LinearLayout(this);
-        panels.setOrientation(LinearLayout.HORIZONTAL);
         panels.setClipChildren(false);
-        panels.addView(buildVideoPanel(), new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f));
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        panels.addView(buildVideoPanel(), new LinearLayout.LayoutParams(0, WC, 1.3f));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(0, WC, 1f);
         alp.leftMargin = u(16);
         panels.addView(buildAdsPanel(), alp);
-        LinearLayout.LayoutParams plp = lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        plp.topMargin = u(24);
-        optBox.addView(panels, plp);
-
-        TextView foot = text("OK — избор      Назад — затвори", 15, 0xFF8E9ABD, tfMedium, true);
-        foot.setGravity(Gravity.CENTER);
-        foot.setPadding(0, u(18), 0, 0);
-        optBox.addView(foot);
+        optBox.addView(panels, lpTopW(MP, WC, u(24)));
+        optBox.addView(text("OK  Избор        Назад  Затвори", 18, TvTheme.MUTED, tfMedium, true), lpTopW(WC, WC, u(26)));
 
         optBox.post(new Runnable() {
             @Override
@@ -4569,25 +4123,24 @@ public class MainActivity extends Activity {
         });
     }
 
-    private View buildVideoPanel() {
-        LinearLayout p = new LinearLayout(this);
+    private LinearLayout optPanel(int icon, String name) {
+        LinearLayout p = new LinearLayout(this), title = new LinearLayout(this);
         p.setOrientation(LinearLayout.VERTICAL);
-        p.setPadding(u(22), u(20), u(22), u(20));
-        p.setMinimumHeight(u(218));
-        p.setBackground(panelBg(26));
-        p.setClipChildren(false);
-
-        LinearLayout title = new LinearLayout(this);
-        title.setOrientation(LinearLayout.HORIZONTAL);
+        p.setPadding(u(26), u(22), u(26), u(26));
+        p.setBackground(TvTheme.panel(u(16), TvTheme.SURFACE, 0, 0));
+        p.setClipChildren(false); p.setClipToPadding(false);
         title.setGravity(Gravity.CENTER_VERTICAL);
-        title.setPadding(0, 0, 0, u(10));
         LinearLayout.LayoutParams iclp = lp(u(24), u(24));
-        iclp.rightMargin = u(10);
-        title.addView(new IconView(this, IC_PLAY, C_ICON_FG), iclp);
-        title.addView(text("Видео на страницата", 20, Color.WHITE, Typeface.DEFAULT_BOLD, true));
+        iclp.rightMargin = u(12);
+        title.addView(new IconView(this, icon, TvTheme.BLUE_LIGHT), iclp);
+        title.addView(text(name, 24, TvTheme.TEXT, tfCondBold, true));
         p.addView(title);
+        return p;
+    }
 
-        p.addView(qualityRow());
+    private View buildVideoPanel() {
+        LinearLayout p = optPanel(IC_PLAY, "Видео на страницата");
+        p.addView(tag(tvChoice(null, "Качество на родния плеър", qualityName(videoQuality()), 0, () -> runOption("#quality")), "#quality"), lpTopW(MP, u(58), u(18)));
 
         // Намерени видео потоци (най-новите най-отгоре), най-много 3.
         ArrayList<String> pl = new ArrayList<>();
@@ -4600,128 +4153,31 @@ public class MainActivity extends Activity {
         }
         int shown = 0;
         for (int i = pl.size() - 1; i >= 0 && shown < 3; i--, shown++) {
-            p.addView(mediaLine(pl.get(i), "Пусни в родния плейър"));
+            p.addView(mediaLine(pl.get(i), "Пусни"), lpTopW(MP, WC, u(12)));
         }
         for (int i = fl.size() - 1; i >= 0 && shown < 3; i--, shown++) {
-            p.addView(mediaLine(fl.get(i), "Пусни файла в родния плейър"));
+            p.addView(mediaLine(fl.get(i), "Пусни файла"), lpTopW(MP, WC, u(12)));
         }
         if (shown == 0) {
-            p.addView(text("Още няма намерено видео. Пусни канала или филма и отвори Опции пак.",
-                    17, C_MUTED, tfMedium, false));
+            p.addView(text("Още няма намерено видео. Пусни канала или филма и отвори Опции пак.", 19, TvTheme.MUTED, tfMedium, false), lpTopW(MP, WC, u(16)));
         }
         return p;
     }
 
-    // Ред в панела за видеото: качеството на родния плеър (отваря списък за избор).
-    private View qualityRow() {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(u(16), 0, u(16), 0);
-        r.setMinimumHeight(u(54));
-        r.setFocusable(true);
-        r.setClickable(true);
-        r.setTag("#quality");
-        r.setBackground(stateBg(TvTheme.SURFACE, C_PANEL_FOCUS, Color.WHITE, u(18), 0));
-        r.addView(text("Качество на родния плеър", 18, Color.WHITE, tfMedium, true),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        r.addView(text(qualityName(videoQuality()) + "  ▾", 17, 0xFF8FDBFF, Typeface.DEFAULT_BOLD, true));
-        LinearLayout.LayoutParams rlp = lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.topMargin = u(4);
-        r.setLayoutParams(rlp);
-        r.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                runOption("#quality");
-            }
-        });
-        r.setOnFocusChangeListener(focusAnim);
-        return r;
-    }
-
-    private View mediaRow(final String url, String label) {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(u(16), 0, u(16), 0);
-        r.setMinimumHeight(u(62));
-        r.setFocusable(true);
-        r.setClickable(true);
-        r.setTag("#media:" + url);
-        r.setBackground(stateBg(TvTheme.SURFACE, C_PANEL_FOCUS, Color.WHITE, u(18), 0));
-        LinearLayout tx = new LinearLayout(this);
-        tx.setOrientation(LinearLayout.VERTICAL);
-        tx.addView(text(label, 18, Color.WHITE, tfMedium, true));
-        tx.addView(text(shortName(url), 14, C_MUTED, tfMedium, true));
-        r.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView go = text("Пусни", 16, 0xFF06263A, Typeface.DEFAULT_BOLD, true);
-        go.setGravity(Gravity.CENTER);
-        go.setPadding(u(16), 0, u(16), 0);
-        GradientDrawable gb = new GradientDrawable();
-        gb.setColor(0xFF38BDF8);
-        gb.setCornerRadius(u(17));
-        go.setBackground(gb);
-        r.addView(go, lp(ViewGroup.LayoutParams.WRAP_CONTENT, u(34)));
-        LinearLayout.LayoutParams rlp = lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.topMargin = u(8);
-        r.setLayoutParams(rlp);
-        r.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                runOption("#media:" + url);
-            }
-        });
-        r.setOnFocusChangeListener(focusAnim);
-        return r;
+    private static View tag(View v, String key) {
+        v.setTag(key);
+        return v;
     }
 
     private View buildAdsPanel() {
-        LinearLayout p = new LinearLayout(this);
-        p.setOrientation(LinearLayout.VERTICAL);
-        p.setPadding(u(22), u(20), u(22), u(20));
-        p.setMinimumHeight(u(218));
-        p.setFocusable(true);
-        p.setClickable(true);
-        p.setTag("#domains");
-        p.setBackground(stateBg(C_PANEL, C_PANEL_FOCUS, Color.WHITE, u(26), C_PANEL_LINE));
-
-        LinearLayout title = new LinearLayout(this);
-        title.setOrientation(LinearLayout.HORIZONTAL);
-        title.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams iclp = lp(u(24), u(24));
-        iclp.rightMargin = u(10);
-        title.addView(new IconView(this, IC_SHIELD, 0xFFFB7185), iclp);
-        title.addView(text("Реклами и домейни", 20, Color.WHITE, Typeface.DEFAULT_BOLD, true));
-        p.addView(title);
-
+        LinearLayout p = optPanel(IC_SHIELD, "Реклами и домейни");
         int domains;
         synchronized (hostCounts) {
             domains = hostCounts.size();
         }
-        TextView info = text(reqBlocked.get() + " блокирани заявки от " + domains
-                + " домейна. Натисни, за да блокираш или разрешиш домейн.", 17, C_MUTED,
-                tfMedium, false);
-        info.setPadding(0, u(12), 0, 0);
-        p.addView(info);
-        p.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
-
-        TextView go = text("Виж домейните", 18, 0xFFC7D2F5, Typeface.DEFAULT_BOLD, true);
-        go.setGravity(Gravity.CENTER);
-        GradientDrawable gb = new GradientDrawable();
-        gb.setColor(C_ICON_BG);
-        gb.setCornerRadius(u(22));
-        go.setBackground(gb);
-        p.addView(go, lp(ViewGroup.LayoutParams.MATCH_PARENT, u(44)));
-
-        p.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                runOption("#domains");
-            }
-        });
-        p.setOnFocusChangeListener(focusAnim);
+        p.addView(text("Спрени са " + plural(reqBlocked.get(), "заявка", "заявки") + ". Страницата е ползвала " + plural(domains, "домейн", "домейна") + ".",
+                19, TvTheme.MUTED, tfMedium, false), lpTopW(MP, WC, u(16)));
+        p.addView(tag(tvTextButton("Виж домейните", 0, () -> runOption("#domains")), "#domains"), lpTopW(MP, u(58), u(20)));
         return p;
     }
 
@@ -4789,11 +4245,11 @@ public class MainActivity extends Activity {
             if (n++ >= 80) break;
             String h = en.getKey();
             if (isOwnHost(h)) {
-                addDomain(h, en.getValue() + " заявки", "САЙТЪТ", 0xFF93C5FD);
+                addDomain(h, en.getValue() + " заявки", "Самият сайт", TvTheme.BLUE_LIGHT);
             } else if (isBlocked(h)) {
-                addDomain(h, en.getValue() + " заявки", "БЛОКИРАН", C_DANGER);
+                addDomain(h, en.getValue() + " заявки", "Блокиран", TvTheme.FAILURE);
             } else {
-                addDomain(h, en.getValue() + " заявки", "РАЗРЕШЕН", C_ON);
+                addDomain(h, en.getValue() + " заявки", "Разрешен", TvTheme.PLAYING);
             }
         }
         logAdapter.notifyDataSetChanged();
@@ -4801,59 +4257,17 @@ public class MainActivity extends Activity {
         logList.setSelection(pos);
     }
 
-    private TextView pill(String text, int color) {
-        TextView p = new TextView(this);
-        p.setText(text);
-        p.setTextColor(color);
-        p.setTextSize(13);
-        p.setTypeface(Typeface.DEFAULT_BOLD);
-        p.setLetterSpacing(0.08f);
-        p.setPadding(dp(12), dp(5), dp(12), dp(5));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0x26FFFFFF);
-        bg.setCornerRadius(dp(20));
-        bg.setStroke(dp(1), (color & 0x00FFFFFF) | 0x66000000);
-        p.setBackground(bg);
-        return p;
-    }
-
     private View buildLogRowView(LogRow r) {
-        if (r.kind == LogRow.NOTE) {
-            TextView h = new TextView(this);
-            h.setText(r.title);
-            h.setTextColor(C_MUTED);
-            h.setTextSize(16);
-            h.setPadding(dp(16), dp(10), dp(16), dp(10));
-            return h;
-        }
+        if (r.kind == LogRow.NOTE) return text(r.title, 22, TvTheme.MUTED, tfMedium, false);
         LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(11), dp(16), dp(11));
-
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        TextView tt = new TextView(this);
-        tt.setText(r.title);
-        tt.setTextColor(r.stateColor == C_DANGER ? C_DANGER : Color.WHITE);
-        tt.setTextSize(17);
-        tt.setSingleLine(true);
-        tt.setEllipsize(TextUtils.TruncateAt.END);
-        texts.addView(tt);
-        if (r.sub != null && !r.sub.isEmpty()) {
-            TextView st = new TextView(this);
-            st.setText(r.sub);
-            st.setTextColor(C_MUTED);
-            st.setTextSize(13);
-            st.setSingleLine(true);
-            st.setEllipsize(TextUtils.TruncateAt.END);
-            texts.addView(st);
-        }
-        row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        if (r.state != null && !r.state.isEmpty()) {
-            row.addView(pill(r.state, r.stateColor));
-        }
+        row.setPadding(u(24), 0, u(24), 0);
+        row.setMinimumHeight(u(60));
+        row.addView(text(r.title, 23, TvTheme.TEXT, tfCondBold, true), new LinearLayout.LayoutParams(0, WC, 1f));
+        row.addView(text(r.sub, 18, 0xFFC3CEDA, tfMedium, true), lp(u(180), WC));
+        TextView state = text(r.state, 19, r.stateColor, tfCondBold, true);
+        state.setGravity(Gravity.END);
+        row.addView(state, lp(u(150), WC));
         return row;
     }
 
@@ -4886,21 +4300,10 @@ public class MainActivity extends Activity {
     }
 
     private void chooseSleep() {
-        String[] items = new String[SLEEP_MIN.length];
-        for (int i = 0; i < SLEEP_MIN.length; i++) {
-            items[i] = SLEEP_MIN[i] == 0 ? (sleepAt == 0 ? "Изключен" : "Изключи таймера")
-                    : sleepText(SLEEP_MIN[i]);
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("Таймер за заспиване" + (sleepAt == 0 ? "" : " (остават "
-                        + sleepLabel().toLowerCase(Locale.ROOT) + ")"))
-                .setItems(items, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int which) {
-                        setSleep(SLEEP_MIN[which]);
-                    }
-                })
-                .show();
+        List<String> labels = new ArrayList<>();
+        for (int min : SLEEP_MIN) labels.add(min == 0 ? (sleepAt == 0 ? "Изключен" : "Изключи таймера") : sleepText(min));
+        tvChoose("Таймер за заспиване", sleepAt == 0 ? "Приложението спира само след избраното време." : "Остават " + sleepLabel().toLowerCase(Locale.ROOT) + ".",
+                labels, sleepAt == 0 ? 0 : -1, i -> setSleep(SLEEP_MIN[i]));
     }
 
     // Поставя таймера (0 = изключва го). Минута преди края пита дали да продължи.
@@ -4925,11 +4328,7 @@ public class MainActivity extends Activity {
     // ---------- Актуализации ----------
 
     private void showInfo(String title, String msg) {
-        new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setMessage(msg)
-                .setPositiveButton("OK", null)
-                .show();
+        tvAsk(title, msg, "Добре", null, null);
     }
 
     private static class Release {
@@ -5004,7 +4403,7 @@ public class MainActivity extends Activity {
     }
 
     // Една тиха проверка при пускане: нищо не показва, освен ако има по-нова версия -
-    // тогава излиза съобщение и лента най-горе в менюто.
+    // тогава излиза съобщение, а „Настройки“ я показва.
     private void checkUpdateQuiet() {
         Thread t = new Thread(new Runnable() {
             @Override
@@ -5034,7 +4433,7 @@ public class MainActivity extends Activity {
                         updateUrl = r.apkUrl;
                         logEvent("Има нова версия 2." + r.code);
                         Toast.makeText(MainActivity.this, "Има нова версия 2." + r.code
-                                + " - виж жълтото поле най-горе в менюто", Toast.LENGTH_LONG).show();
+                                + ". Обновява се от „Настройки“.", Toast.LENGTH_LONG).show();
                         if (menuHolder.getVisibility() == View.VISIBLE) refreshHeader();
                     }
                 });
@@ -5045,33 +4444,20 @@ public class MainActivity extends Activity {
     }
 
     private void askUpdate(final int latest, final String url) {
-        new AlertDialog.Builder(this)
-                .setTitle("Има нова версия")
-                .setMessage("Инсталирана: " + installedName() + "\nНова: 2." + latest
-                        + "\n\nДа се свали и инсталира ли?")
-                .setPositiveButton("Да, обнови", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int w) {
-                        downloadUpdate(url, latest);
-                    }
-                })
-                .setNegativeButton("Не сега", null)
-                .show();
+        tvAsk("Има нова версия", "Инсталирана: " + installedName() + "\nНова: 2." + latest + "\n\nДа се свали и инсталира ли?", "Да, обнови",
+                () -> downloadUpdate(url, latest), "Не сега");
     }
 
     private void downloadUpdate(final String url, final int ver) {
         updCancel = false;
-        final AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("Сваляне на версия 2." + ver)
-                .setMessage("Свалям... 0%")
-                .setOnCancelListener(new DialogInterface.OnCancelListener() {
-                    @Override
-                    public void onCancel(DialogInterface d) {
-                        updCancel = true;
-                    }
-                })
-                .create();
-        dlg.show();
+        LinearLayout card = tvCard("Сваляне на версия 2." + ver, null);
+        final TextView progress = text("Свалям… 0%", 24, TvTheme.BLUE_LIGHT, tfMedium, true);
+        card.addView(progress, lpTopW(MP, WC, u(12)));
+        View cancel = tvTextButton("Отказ", 0, () -> { updCancel = true; tvDialogClose(); });
+        card.addView(cancel, lpTopW(MP, u(60), u(24)));
+        tvDialogShow(card, 620, cancel);
+        final Dialog dlg = tvDialog;
+        if (dlg != null) dlg.setOnCancelListener(d -> updCancel = true);
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -5103,12 +4489,12 @@ public class MainActivity extends Activity {
                         if (now - lastUi > 400) {
                             lastUi = now;
                             final String msg = total > 0
-                                    ? "Свалям... " + (done * 100 / total) + "%"
-                                    : "Свалям... " + (done / 1048576) + " МБ";
+                                    ? "Свалям… " + (done * 100 / total) + "%"
+                                    : "Свалям… " + (done / 1048576) + " МБ";
                             runOnUiThread(new Runnable() {
                                 @Override
                                 public void run() {
-                                    dlg.setMessage(msg);
+                                    progress.setText(msg);
                                 }
                             });
                         }
@@ -5126,7 +4512,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        dlg.dismiss();
+                        if (tvDialog == dlg) tvDialogClose();
                         if (updCancel) {
                             if (fin != null) fin.delete();
                         } else if (ferr != null) {
@@ -5151,26 +4537,13 @@ public class MainActivity extends Activity {
         }
         if (!canInstallPackages()) {
             pendingApk = f;
-            new AlertDialog.Builder(this)
-                    .setTitle("Нужно е разрешение")
-                    .setMessage("Разреши на приложението да инсталира приложения. "
-                            + "След като го разрешиш, върни се и инсталирането продължава.")
-                    .setPositiveButton("Към настройките", new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface d, int w) {
-                            try {
-                                startActivity(new Intent(
-                                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                        Uri.parse("package:" + getPackageName())));
-                            } catch (Exception e) {
-                                showInfo("Настройки",
-                                        "Отвори ръчно: Настройки, Сигурност, Неизвестни източници, "
-                                                + "и разреши за това приложение.");
-                            }
-                        }
-                    })
-                    .setNegativeButton("Отказ", null)
-                    .show();
+            tvAsk("Нужно е разрешение", "Разреши на приложението да инсталира приложения. След като го разрешиш, върни се и инсталирането продължава.", "Към настройките", () -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+                } catch (Exception e) {
+                    showInfo("Настройки", "Отвори ръчно: Настройки, Сигурност, Неизвестни източници, и разреши за това приложение.");
+                }
+            }, "Отказ");
             return;
         }
         try {
@@ -5188,10 +4561,9 @@ public class MainActivity extends Activity {
 
     private void buildStatsView() {
         statsView = new TextView(this);
-        statsView.setTextColor(Color.WHITE);
-        statsView.setTextSize(14);
-        statsView.setBackgroundColor(0x99000000);
-        statsView.setPadding(16, 8, 16, 8);
+        statsView.setTextColor(TvTheme.TEXT); statsView.setTypeface(tfMedium); ts(statsView, 18);
+        statsView.setBackgroundColor(0xB30A0E13);
+        statsView.setPadding(u(16), u(8), u(16), u(8));
         statsView.setVisibility(View.GONE);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -5239,24 +4611,24 @@ public class MainActivity extends Activity {
 
     private boolean memoryForeground=true;
     private final Runnable appMemoryTick=()->updateAppMemory();
-    private void updateAppMemory(){
+    private TextView memoryText; // в „Настройки“
+    private void updateAppMemory() {
         ui.removeCallbacks(appMemoryTick);
-        if(!memoryForeground || isFinishing() || appSection!=SECTION_SETTINGS || appBar==null || appBar.getVisibility()!=View.VISIBLE)return;
-        ActivityManager.MemoryInfo info=new ActivityManager.MemoryInfo();
-        ((ActivityManager)getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(info);
-        appBar.setMemory(statsPssMb,info.availMem/1048576L,info.totalMem/1048576L);
-        long now=SystemClock.uptimeMillis();
-        if(!statsPssBusy && (statsPssMb<0 || now-statsPssAt>=10000)){
-            statsPssBusy=true;statsPssAt=now;
-            bg(()->{try{statsPssMb=pssMb();}finally{statsPssBusy=false;}
-                ui.post(()->{if(memoryForeground && appSection==SECTION_SETTINGS && appBar!=null && appBar.getVisibility()==View.VISIBLE){
-                    ActivityManager.MemoryInfo fresh=new ActivityManager.MemoryInfo();
-                    ((ActivityManager)getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(fresh);
-                    appBar.setMemory(statsPssMb,fresh.availMem/1048576L,fresh.totalMem/1048576L);
-                }});
-            });
+        if (!memoryForeground || isFinishing() || memoryText == null || !memoryText.isShown()) return;
+        showAppMemory();
+        long now = SystemClock.uptimeMillis();
+        if (!statsPssBusy && (statsPssMb < 0 || now - statsPssAt >= 10000)) {
+            statsPssBusy = true; statsPssAt = now;
+            bg(() -> { try { statsPssMb = pssMb(); } finally { statsPssBusy = false; } ui.post(this::showAppMemory); });
         }
-        ui.postDelayed(appMemoryTick,10000);
+        ui.postDelayed(appMemoryTick, 10000);
+    }
+
+    private void showAppMemory() {
+        if (memoryText == null) return;
+        ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+        ((ActivityManager) getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(info);
+        memoryText.setText((statsPssMb > 0 ? "Приложението ползва " + statsPssMb + " МБ, свободни са " : "Свободна памет: ") + info.availMem / 1048576L + " от " + info.totalMem / 1048576L + " МБ");
     }
 
     private volatile long statsPssMb = -1;
@@ -5433,12 +4805,12 @@ public class MainActivity extends Activity {
     }
 
     private void closeNative(boolean backToPage) {
-        boolean wasMovie=movieActive!=null;
+        MovieCatalog.Movie watched=movieActive;boolean wasMovie=watched!=null;
         movieStop();
         boolean wasRadio = radioStation != null;
         ui.removeCallbacks(radioRetryRun);
         if (player != null && radioListener != null) player.removeListener(radioListener);
-        radioListener = null; radioStation = null; radioStatus = null; radioPlay = null;
+        radioListener = null; radioStation = null; radioPlay = null; radioFavourite = null; radioShelf = null;
         if (radioLayer != null && nativeLayer != null) nativeLayer.removeView(radioLayer);
         radioLayer = null;
         if (nativeSurface != null) nativeSurface.setVisibility(View.VISIBLE);
@@ -5450,7 +4822,7 @@ public class MainActivity extends Activity {
         if (nativeStatus != null) nativeStatus.removeCallbacks(hideNativeStatus);
         boolean wasActive = nativeActive();
         if (nativeLayer != null) nativeLayer.setVisibility(View.GONE);
-        if (backToPage && (wasActive || wasMovie)) { if(wasMovie)showSection(SECTION_MOVIES); else if (wasRadio) showSection(SECTION_RADIO); else resumePage(); }
+        if (backToPage && (wasActive || wasMovie)) { if(wasMovie)movieReturn(watched); else if (wasRadio) showSection(SECTION_RADIO); else resumePage(); }
         updateState();
     }
 
@@ -5771,21 +5143,6 @@ public class MainActivity extends Activity {
         probeEditable(JS_FIND_SEARCH, true);
     }
 
-    private StateListDrawable fieldBg() {
-        GradientDrawable normal = new GradientDrawable();
-        normal.setColor(0x26FFFFFF);
-        normal.setCornerRadius(dp(14));
-        normal.setStroke(dp(2), 0x55FFFFFF);
-        GradientDrawable focused = new GradientDrawable();
-        focused.setColor(0x33FFFFFF);
-        focused.setCornerRadius(dp(14));
-        focused.setStroke(dp(3), C_AMBER);
-        StateListDrawable sl = new StateListDrawable();
-        sl.addState(new int[]{android.R.attr.state_focused}, focused);
-        sl.addState(new int[]{}, normal);
-        return sl;
-    }
-
     // Собствено поле за въвеждане: работи надеждно на телевизор и показва клавиатурата.
     private void showTextDialog(String type, String current, String hint,
                                 final boolean isSearch, boolean multi) {
@@ -5795,48 +5152,17 @@ public class MainActivity extends Activity {
                 (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null && web != null) imm.hideSoftInputFromWindow(web.getWindowToken(), 0);
 
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(30), dp(26), dp(30), dp(26));
-        GradientDrawable pbg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF2A1B6B, 0xFF171C3F});
-        pbg.setCornerRadius(dp(24));
-        pbg.setStroke(dp(1), 0x44FFFFFF);
-        panel.setBackground(pbg);
-
-        TextView title = new TextView(this);
-        title.setText(isSearch ? "Търсене" : "Въведи текст");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(26);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        panel.addView(title);
-
-        TextView sub = new TextView(this);
-        sub.setText("Напиши с клавиатурата. Ако не се показва, натисни OK върху полето.");
-        sub.setTextColor(C_MUTED);
-        sub.setTextSize(14);
-        sub.setPadding(0, dp(4), 0, dp(16));
-        panel.addView(sub);
-
-        final EditText et = new EditText(this);
-        et.setText(current);
-        et.setSelection(et.getText().length());
-        et.setHint(hint.isEmpty() ? (isSearch ? "Какво търсиш?" : "") : hint);
-        et.setTextColor(Color.WHITE);
-        et.setHintTextColor(0xFF9AA0AB);
-        et.setTextSize(24);
-        et.setPadding(dp(18), dp(14), dp(18), dp(14));
-        et.setBackground(fieldBg());
+        LinearLayout panel = tvCard(isSearch ? "Търсене" : "Въведи текст", "Напиши с клавиатурата. Ако не се показва, натисни OK върху полето.");
         int it = InputType.TYPE_CLASS_TEXT;
         if ("email".equals(type)) it |= InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS;
         else if ("url".equals(type)) it |= InputType.TYPE_TEXT_VARIATION_URI;
         else if ("password".equals(type)) it |= InputType.TYPE_TEXT_VARIATION_PASSWORD;
         else if ("number".equals(type) || "tel".equals(type)) it = InputType.TYPE_CLASS_NUMBER;
         if (multi) it |= InputType.TYPE_TEXT_FLAG_MULTI_LINE;
-        et.setInputType(it);
+        final EditText et = tvField(hint.isEmpty() && isSearch ? "Какво търсиш?" : hint, current, it);
         et.setImeOptions(isSearch ? EditorInfo.IME_ACTION_SEARCH : EditorInfo.IME_ACTION_DONE);
-        panel.addView(et, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        et.setMinHeight(u(68));
+        panel.addView(et, lpTopW(MP, WC, u(22)));
 
         final Dialog dlg = new Dialog(this);
         final Runnable confirm = new Runnable() {
@@ -5862,29 +5188,19 @@ public class MainActivity extends Activity {
             }
         });
 
-        LinearLayout btns = new LinearLayout(this);
-        btns.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        l1.setMargins(dp(6), dp(18), dp(6), 0);
-        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        l2.setMargins(dp(6), dp(18), dp(6), 0);
-        btns.addView(makeButton(isSearch ? "Търси" : "Готово", false, confirm), l1);
-        btns.addView(makeButton("Отказ", false, new Runnable() {
-            @Override
-            public void run() {
-                dlg.dismiss();
-            }
-        }), l2);
-        panel.addView(btns);
+        LinearLayout btns = TvTheme.buttons(this);
+        btns.addView(tvTextButton(isSearch ? "Търси" : "Готово", 1, confirm), new LinearLayout.LayoutParams(0, MP, 1f));
+        LinearLayout.LayoutParams no = new LinearLayout.LayoutParams(0, MP, 1f);
+        no.leftMargin = u(16);
+        btns.addView(tvTextButton("Отказ", 0, dlg::dismiss), no);
+        panel.addView(btns, lpTopW(MP, u(64), u(24)));
 
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dlg.setContentView(panel);
         Window w = dlg.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.setLayout(dp(760), ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setLayout(u(820), ViewGroup.LayoutParams.WRAP_CONTENT);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
                     | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
         }
@@ -5962,7 +5278,7 @@ public class MainActivity extends Activity {
         if (tvMoveChan == null && tvNumberKey(e)) return true;
         if(code==KeyEvent.KEYCODE_CAPTIONS && movieActive!=null){if(down && e.getRepeatCount()==0)movieShowCaptions();return true;}
         if(code==KeyEvent.KEYCODE_MENU){if(down && e.getRepeatCount()==0){if(movieActive!=null && movieLoading==null)moviePlaybackOptions();else showSectionMenu();}return true;}
-        if(tvTimelineLayer!=null)return super.dispatchKeyEvent(e);
+        if(cover!=null)return super.dispatchKeyEvent(e);
 
         // Моята телевизия: стрелките сменят канала, OK отваря списъка.
         if (tvMode) {
@@ -5971,8 +5287,10 @@ public class MainActivity extends Activity {
         }
 
         if (radioStation != null && nativeActive()) {
-            if (playKey) { if (down && e.getRepeatCount()==0 && player!=null) {
-                player.setPlayWhenReady(!player.getPlayWhenReady()); radioPlaybackStatus(); } return true; }
+            boolean first = down && e.getRepeatCount() == 0;
+            if (playKey) { if (first) radioToggle(); return true; }
+            if (code == KeyEvent.KEYCODE_CHANNEL_UP || code == KeyEvent.KEYCODE_MEDIA_NEXT) { if (first) radioAdjacent(1); return true; }
+            if (code == KeyEvent.KEYCODE_CHANNEL_DOWN || code == KeyEvent.KEYCODE_MEDIA_PREVIOUS) { if (first) radioAdjacent(-1); return true; }
             return super.dispatchKeyEvent(e);
         }
         // Родният плеър: OK = пауза/пускане, наляво/надясно = превъртане.
@@ -6153,16 +5471,17 @@ public class MainActivity extends Activity {
         if(movieOriginal && !logShown()){closeNative(true);return;}
         if(movieLoading!=null){closeNative(true);return;}
         if(hvLayer!=null){hvStop(false);return;}
-        if(tvTimelineLayer!=null){tvCloseTimeline();return;}
+        if(cover!=null){closeCover();return;}
         if(tvMode && tvSearching){tvSearchCancel();return;}
-        if(tvMode && !tvListShown() && tvBanner!=null && tvControlsOpen){tvHideBannerNow();nativeLayer.setFocusableInTouchMode(true);nativeLayer.requestFocusFromTouch();return;}
+        if (tvMode && !tvListShown() && tvControlsOpen) { tvHideBannerNow(); tvFocusVideo(); return; }
         if (scrollMode) {
             setScrollMode(false);
             return;
         }
         if (tvMode) {
-            if (tvListShown()) tvHideListNow();
-            else tvLeave(true);
+            if (!tvListShown()) tvLeave(true);
+            else if (tvPlayerGuide != null && tvPlayerGuide.detailsOpen()) tvPlayerGuide.closeDetails();
+            else { tvHideListNow(); tvFocusVideo(); }
             return;
         }
         if (tvPanelShown()) {
@@ -6189,9 +5508,11 @@ public class MainActivity extends Activity {
             else backToMenu();
             return;
         }
+        if (appSection == SECTION_MOVIES && movieBrowser != null && movieBrowser.back()) return;
+        // От средата на дълга страница първо се връща най-горе.
+        if (menuHolder.getScrollY() > u(200) && appBar != null && !appBar.hasFocus()) { menuHolder.smoothScrollTo(0, 0); focusAppNavigation(); return; }
         if (appSection != SECTION_HOME) { showSection(SECTION_HOME); return; }
-        new AlertDialog.Builder(this).setTitle("Изход от ТВ Сайтове?")
-                .setPositiveButton("Изход",(d,w)->exitApp()).setNegativeButton("Остани",null).show();
+        tvAsk("Изход от приложението?", "", "Изход", this::exitApp, "Остани");
     }
 
     @Override
@@ -6224,6 +5545,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         memoryForeground=true;updateAppMemory();
+        reminderTick();
         if (web != null) web.onResume();
         hideSystemBars();
         // Менюто се подготвя при връщане, а не докато системата още сменя екрана.
@@ -6250,6 +5572,8 @@ public class MainActivity extends Activity {
         if (!exiting && !isFinishing() && !isChangingConfigurations()) {
             logEvent("Приложението е скрито (Home, друго приложение или угаснал екран)", true);
             siteReturn = null;
+            tvDialogClose();
+            closeCover();
             teardownSite();
             menuStale = true; // менюто се обновява при връщане (onResume)
         }
@@ -6262,11 +5586,10 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if(hvLayer!=null)hvStop(true);
         if(movieStore!=null)movieStore.close();
-        if(movieDetailDialog!=null)movieDetailDialog.dismiss();
-        if(sectionDialog!=null)sectionDialog.dismiss();
+        tvDialogClose();
         if(streamDialog!=null)streamDialog.dismiss();
-        if(programmeDialog!=null)programmeDialog.dismiss();
-        tvCloseTimeline();
+        if(reminderDialog!=null)reminderDialog.dismiss();
+        closeCover();
         ui.removeCallbacksAndMessages(null);
         tvReset();
         tvLogoTrim();
@@ -6289,7 +5612,6 @@ public class MainActivity extends Activity {
             android.os.Process.killProcess(android.os.Process.myPid());
         }
     }
-
 
     // ---------- общи помощници ----------
 
@@ -6315,82 +5637,8 @@ public class MainActivity extends Activity {
 
     private static final ExecutorService CHKNET = newCheckPool();
 
-        private static void roundClip(View v, final int radiusPx) {
-        v.setOutlineProvider(new ViewOutlineProvider() {
-            @Override
-            public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radiusPx);
-            }
-        });
-        v.setClipToOutline(true);
-    }
-
-    private class CatScroll extends ScrollView {
-        CatScroll(Context c) {
-            super(c);
-        }
-
-        @Override
-        protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect) {
-            Rect r = new Rect(rect);
-            r.top -= u(30);
-            r.bottom += u(30);
-            return super.computeScrollDeltaToGetChildRectOnScreen(r);
-        }
-    }
-
-    private class RowScroll extends HorizontalScrollView {
-        RowScroll(Context c) {
-            super(c);
-        }
-
-        @Override
-        protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect) {
-            Rect r = new Rect(rect);
-            r.left -= u(90);
-            r.right += u(90);
-            return super.computeScrollDeltaToGetChildRectOnScreen(r);
-        }
-    }
-
-    private static class ScrimView extends View {
-        private final Paint p = new Paint();
-        private final boolean vertical;
-        private final int[] colors;
-        private final float[] pos;
-
-        ScrimView(Context c, boolean vertical, int[] colors, float[] pos) {
-            super(c);
-            this.vertical = vertical;
-            this.colors = colors;
-            this.pos = pos;
-        }
-
-        @Override
-        protected void onSizeChanged(int w, int h, int ow, int oh) {
-            if (w <= 0 || h <= 0) {
-                p.setShader(null);
-                return;
-            }
-            p.setShader(new LinearGradient(0, 0, vertical ? 0 : w, vertical ? h : 0, colors, pos,
-                    Shader.TileMode.CLAMP));
-        }
-
-        @Override
-        protected void onDraw(Canvas c) {
-            c.drawRect(0, 0, getWidth(), getHeight(), p);
-        }
-    }
-
-
     private LinearLayout.LayoutParams lpTopW(int w, int h, int topPx) {
         LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(w, h);
-        l.topMargin = topPx;
-        return l;
-    }
-
-    private LinearLayout.LayoutParams lpTop(int topPx) {
-        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(MP, WC);
         l.topMargin = topPx;
         return l;
     }
@@ -6400,22 +5648,11 @@ public class MainActivity extends Activity {
     // Пускането минава по ред: запазеният поток -> нов поток, намерен през страницата на сайта ->
     // следващият източник -> чак накрая се отваря самият сайт.
 
-    private static final int T_BG0 = TvTheme.BACKGROUND_TOP;
-    private static final int T_BG1 = TvTheme.BACKGROUND;
-    private static final int T_SURF = TvTheme.SURFACE;
-    private static final int T_SURF2 = TvTheme.SURFACE_ALT;
-    private static final int T_LINE = TvTheme.OUTLINE;
     private static final int T_TEXT = TvTheme.TEXT;
     private static final int T_TEXT2 = TvTheme.MUTED;
     private static final int T_TEXT3 = TvTheme.MUTED;
-    private static final int T_SKY = TvTheme.BLUE;
     private static final int T_SKY2 = TvTheme.BLUE_LIGHT;
     private static final int T_INK = Color.WHITE;
-    private static final int T_LIVE = TvTheme.LIVE;
-    private static final int T_OK = 0xFF34D399;
-    private static final int[] T_CHAN = {0xFF2563EB, 0xFF0EA5E9, 0xFF6366F1, 0xFF14B8A6,
-            0xFFF43F5E, 0xFF8B5CF6, 0xFFF59E0B, 0xFF10B981, 0xFFEAB308, 0xFF3B82F6, 0xFF06B6D4,
-            0xFFEF4444};
     private static final int TV_DIRECT = 0, TV_CAPTURE = 1;
 
     // Един източник на канала: от кой сайт е, на коя страница е гледан и кой поток е записан.
@@ -6593,10 +5830,6 @@ public class MainActivity extends Activity {
         tvSave();
     }
 
-    private static int tvColor(TvChan c) {
-        return T_CHAN[(c.name.hashCode() & 0x7fffffff) % T_CHAN.length];
-    }
-
     private TvChan tvLastChan() {
         String id = prefs.getString("tvlast", "");
         for (TvChan c : tvChans) {
@@ -6614,12 +5847,6 @@ public class MainActivity extends Activity {
 
     private static String plural(int n, String one, String many) {
         return n + " " + (n == 1 ? one : many);
-    }
-
-    private int tvSourceTotal() {
-        int n = 0;
-        for (TvChan c : tvChans) n += c.srcs.size();
-        return n;
     }
 
     // Всички сайтове за телевизия (групата "Телевизия"); ако няма такива - всички сайтове.
@@ -6706,144 +5933,9 @@ public class MainActivity extends Activity {
         return !root || u.getQuery() != null || u.getFragment() != null;
     }
 
-    // Фон на екраните: нощно синьо с две меки петна светлина.
-    private static class TvBgView extends View {
-        private final Paint p = new Paint();
-        private Shader base, glow1, glow2;
-
-        TvBgView(Context c) {
-            super(c);
-        }
-
-        @Override
-        protected void onSizeChanged(int w, int h, int ow, int oh) {
-            if (w <= 0 || h <= 0) {
-                base = null;
-                glow1 = null;
-                glow2 = null;
-                return;
-            }
-            base = new LinearGradient(0, 0, 0, h, T_BG0, T_BG1, Shader.TileMode.CLAMP);
-            float r = Math.max(w, h);
-            glow1 = new RadialGradient(w * 0.88f, -h * 0.06f, r * 0.56f, 0x10136BFF, 0x00136BFF,
-                    Shader.TileMode.CLAMP);
-            glow2 = new RadialGradient(0, h * 1.05f, r * 0.44f, 0x08136BFF, 0x00136BFF,
-                    Shader.TileMode.CLAMP);
-        }
-
-        @Override
-        protected void onDraw(Canvas c) {
-            if (base == null) return;
-            int w = getWidth();
-            int h = getHeight();
-            p.setShader(base);
-            c.drawRect(0, 0, w, h, p);
-            p.setShader(glow1);
-            c.drawRect(0, 0, w, h, p);
-            p.setShader(glow2);
-            c.drawRect(0, 0, w, h, p);
-        }
-    }
-
-    // Червена лента "В РАЗРАБОТКА" в левия горен ъгъл на плочка с височина h.
-    private static void drawDevRibbon(Canvas c, Paint p, Paint tp, Path path, float h) {
-        float aIn = h * 0.46f;
-        float aOut = h * 0.98f;
-        path.reset();
-        path.moveTo(aIn, 0);
-        path.lineTo(aOut, 0);
-        path.lineTo(0, aOut);
-        path.lineTo(0, aIn);
-        path.close();
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(0xFFDC2626);
-        c.drawPath(path, p);
-        float ac = (aIn + aOut) / 2f;
-        float maxW = ac * 1.4142f * 0.80f;
-        tp.setTextSize(h * 0.135f);
-        String txt = "В РАЗРАБОТКА";
-        float tw = tp.measureText(txt);
-        if (tw > maxW) tp.setTextSize(tp.getTextSize() * maxW / tw);
-        c.save();
-        c.rotate(-45f, ac / 2f, ac / 2f);
-        c.drawText(txt, ac / 2f, ac / 2f + tp.getTextSize() * 0.35f, tp);
-        c.restore();
-    }
-
-    // Картинка на плочката "Моята телевизия": три реда канали, лента със седмица отдолу
-    // и червена лента "В РАЗРАБОТКА".
-    private static class TvArt extends View {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path path = new Path();
-        private final RectF rf = new RectF();
-
-        TvArt(Context c, Typeface tf) {
-            super(c);
-            tp.setTypeface(tf);
-            tp.setColor(Color.WHITE);
-            tp.setTextAlign(Paint.Align.CENTER);
-        }
-
-        @Override
-        protected void onDraw(Canvas c) {
-            float w = getWidth();
-            float h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(0x22FFFFFF);
-            c.drawCircle(w * 0.34f, h * 0.46f, h * 0.95f, p);
-            p.setColor(0x16FFFFFF);
-            c.drawCircle(w * 0.34f, h * 0.46f, h * 0.62f, p);
-            // програма по часове (долна лента)
-            float stripH = h * 0.22f;
-            p.setColor(0x55000000);
-            c.drawRect(0, h - stripH, w, h, p);
-            float seg = stripH * 0.34f;
-            float top = h - stripH + (stripH - seg) / 2f;
-            float[][] parts = {{0.05f, 0.27f}, {0.30f, 0.58f}, {0.61f, 0.80f}, {0.83f, 0.97f}};
-            for (int i = 0; i < parts.length; i++) {
-                rf.set(w * parts[i][0], top, w * parts[i][1], top + seg);
-                p.setColor(i == 1 ? 0xFF38BDF8 : 0x66FFFFFF);
-                c.drawRoundRect(rf, seg / 2f, seg / 2f, p);
-            }
-            // три реда канали
-            float bx = w * 0.24f;
-            float bw = w * 0.20f;
-            float bh = h * 0.105f;
-            float gap = h * 0.05f;
-            float by = h * 0.46f - (3 * bh + 2 * gap) / 2f;
-            for (int i = 0; i < 3; i++) {
-                float t = by + i * (bh + gap);
-                rf.set(bx, t, bx + bw, t + bh);
-                p.setColor(i == 0 ? 0xFF38BDF8 : 0x38FFFFFF);
-                c.drawRoundRect(rf, bh / 2f, bh / 2f, p);
-                rf.set(bx, t, bx + bw * 0.18f, t + bh);
-                p.setColor(i == 0 ? 0xFF8FDBFF : 0x59FFFFFF);
-                c.drawRoundRect(rf, bh / 2f, bh / 2f, p);
-            }
-            drawDevRibbon(c, p, tp, path, h);
-        }
-    }
-
     // ---- общи части на екраните ----
 
-    private StateListDrawable tvPrimaryBg(int radiusPx) {
-        return TvTheme.control(U, true);
-    }
-
-    private final View.OnFocusChangeListener tvFocus = new View.OnFocusChangeListener() {
-        @Override
-        public void onFocusChange(View v, boolean has) {
-            float k = v.getTag(R_SCALE) instanceof Float ? (Float) v.getTag(R_SCALE) : 1.04f;
-            v.animate().scaleX(has ? k : 1f).scaleY(has ? k : 1f).setDuration(130).start();
-            v.setTranslationZ(has ? 14 * U : 0f);
-            if (Build.VERSION.SDK_INT >= 28) {
-                v.setOutlineSpotShadowColor(has ? T_SKY : Color.BLACK);
-                v.setOutlineAmbientShadowColor(has ? 0x665F536F : Color.BLACK);
-            }
-        }
-    };
+    private final View.OnFocusChangeListener tvFocus = TvTheme::focus;
 
     // Главен бутон: светлосин, с тъмен надпис.
     private LinearLayout tvPrimary(int icon, String label, float heightU, float textU,
@@ -6854,18 +5946,17 @@ public class MainActivity extends Activity {
         b.setPadding(u(28), 0, u(36), 0);
         b.setFocusable(true);
         b.setClickable(true);
-        b.setBackground(tvPrimaryBg(u(heightU / 2f)));
+        b.setBackground(TvTheme.control(U, true));
         LinearLayout.LayoutParams ilp = lp(u(textU + 2), u(textU + 2));
         ilp.rightMargin = u(14);
         b.addView(new IconView(this, icon, T_INK), ilp);
-        b.addView(text(label, textU, T_INK, Typeface.DEFAULT_BOLD, true));
+        b.addView(text(label, textU, T_INK, tfCondBold, true));
         b.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 action.run();
             }
         });
-        b.setTag(R_SCALE, 1.05f);
         b.setOnFocusChangeListener(tvFocus);
         return b;
     }
@@ -6891,116 +5982,17 @@ public class MainActivity extends Activity {
                 action.run();
             }
         });
-        b.setTag(R_SCALE, 1.06f);
         b.setOnFocusChangeListener(tvFocus);
         return b;
     }
 
-    // Червена точка с мек ореол ("на живо").
-    private View tvLiveDot(float sizeU) {
-        FrameLayout f = new FrameLayout(this);
-        GradientDrawable ring = new GradientDrawable();
-        ring.setShape(GradientDrawable.OVAL);
-        ring.setColor(0x38FF4D5E);
-        View r = new View(this);
-        r.setBackground(ring);
-        f.addView(r, new FrameLayout.LayoutParams(MP, MP));
-        GradientDrawable dot = new GradientDrawable();
-        dot.setShape(GradientDrawable.OVAL);
-        dot.setColor(T_LIVE);
-        View d = new View(this);
-        d.setBackground(dot);
-        int ds = u(sizeU * 0.56f);
-        f.addView(d, new FrameLayout.LayoutParams(ds, ds, Gravity.CENTER));
-        return f;
-    }
+    // ---- екранът „Телевизия“: филтри отгоре, каналите и подробностите под тях ----
 
-
-    // Голямата сянка с номера на канала зад картата (като на картинката: наполовина скрита).
-    private static class GhostNum extends View {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private String s = "";
-
-        GhostNum(Context c, Typeface tf, String s) {
-            super(c);
-            this.s = s;
-            p.setTypeface(tf);
-            p.setColor(0x11FFFFFF);
-            p.setTextAlign(Paint.Align.RIGHT);
-        }
-
-        void set(String s) {
-            if (s.equals(this.s)) return;
-            this.s = s;
-            invalidate();
-        }
-
-        @Override
-        protected void onDraw(Canvas c) {
-            float h = getHeight();
-            p.setTextSize(h * 2.33f);
-            c.drawText(s, getWidth() - h * 1.10f, h * 1.372f, p);
-        }
-    }
-
-    // ---- менюто: плочката ----
-
-    private TextView sectionSub;   // подзаглавието на последно направената плочка
-    private TextView tvTileSub;    // подзаглавието на плочката "Моята телевизия"
-
-    private String tvTileSubText() {
-        int n = tvChans.size();
-        return n == 0 ? "събери каналите си" : plural(n, "канал", "канала");
-    }
-
-    // Малка плочка в реда "Мои раздели": картина, заглавие и пояснение отдясно.
-    private FrameLayout sectionTile(View art, String title, String sub, int[] colors,
-                                    final Runnable action) {
-        FrameLayout tile = new FrameLayout(this);
-        tile.setFocusable(true);
-        tile.setClickable(true);
-        tile.setBackground(gradBg(colors, 22, 4));
-        FrameLayout.LayoutParams alp = new FrameLayout.LayoutParams(MP, MP);
-        alp.setMargins(u(4), u(4), u(4), u(4));
-        roundClip(art, u(18));
-        tile.addView(art, alp);
-        LinearLayout tx = new LinearLayout(this);
-        tx.setOrientation(LinearLayout.VERTICAL);
-        tx.addView(text(title, 20, Color.WHITE, Typeface.DEFAULT_BOLD, true));
-        TextView subView = text(sub, 14, 0xDDFFFFFF, tfMedium, true);
-        sectionSub = subView;
-        tx.addView(subView);
-        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(WC, WC,
-                Gravity.BOTTOM | Gravity.END);
-        tlp.rightMargin = u(18);
-        tlp.bottomMargin = u(30);
-        tile.addView(tx, tlp);
-        tile.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                action.run();
-            }
-        });
-        tile.setOnFocusChangeListener(tileFocus);
-        return tile;
-    }
-
-    // ---- екранът „Моята телевизия“: лява лента с категории, карта, редове и мрежа с лога ----
-
-    private FrameLayout tvPanel;
-    private LinearLayout tvHead;
-    private TextView tvHeadClock;
-    private LinearLayout tvRail;
-    private ScrollView tvScroll;
-    private LinearLayout tvBox;
+    private FrameLayout tvPanel, tvBox;  // tvBox: списъкът или празното състояние
+    private LinearLayout tvFilters;      // всички, любими и категориите
     private TextView tvHint;
-    private View tvFade;
-    private View tvTile;
     private View tvMain;                 // първият елемент в съдържанието: там отива фокусът
-    private int tvSel = TV_HOME;         // какво е избрано в лентата: Начало, Всички или категория
-    private int tvRailPend = TV_HOME;
-    private int[] tvCatIdx = new int[0]; // категория на всеки канал (по реда в tvChans)
-    private int[] tvCatCnt = new int[TV_CAT_NAMES.length];
+    private int tvSel = TV_HOME;         // всички канали или номер на категория
 
     private boolean tvPanelShown() {
         return tvPanel != null && tvPanel.getVisibility() == View.VISIBLE;
@@ -7009,70 +6001,39 @@ public class MainActivity extends Activity {
     private void tvBuildPanel() {
         tvPanel = new FrameLayout(this);
         tvPanel.setBackground(TvTheme.background());
-
-        tvScroll = new CatScroll(this);
-        tvScroll.setVerticalScrollBarEnabled(false);
-        tvScroll.setClipChildren(false);
-        tvScroll.setClipToPadding(false);
-        tvScroll.setFillViewport(true);
-        tvBox = new LinearLayout(this);
-        tvBox.setOrientation(LinearLayout.VERTICAL);
+        tvPanel.setClipChildren(false);
+        HorizontalScrollView filters = new HorizontalScrollView(this);
+        filters.setHorizontalScrollBarEnabled(false);
+        filters.setClipChildren(false);
+        filters.setClipToPadding(false);
+        filters.setPadding(u(54), u(12), u(54), u(12));
+        tvFilters = TvTheme.buttons(this);
+        filters.addView(tvFilters);
+        FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(MP, u(72), Gravity.TOP);
+        fl.topMargin = u(98);
+        tvPanel.addView(filters, fl);
+        tvBox = new FrameLayout(this);
         tvBox.setClipChildren(false);
-        tvScroll.addView(tvBox, new ViewGroup.LayoutParams(MP, WC));
-        tvPanel.addView(tvScroll, new FrameLayout.LayoutParams(MP, MP));
-
-        // Мек преход най-долу, за да се чете подсказката.
-        tvFade = new ScrimView(this, true, new int[]{0x00070E1C, 0xEB0D1119}, new float[]{0f, 1f});
-        tvPanel.addView(tvFade, new FrameLayout.LayoutParams(MP, u(80), Gravity.BOTTOM));
-        tvHint = text("", 16, T_TEXT3, tfMedium, true);
-        tvHint.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams hl = new FrameLayout.LayoutParams(MP, WC, Gravity.BOTTOM);
-        hl.bottomMargin = u(22);
+        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(MP, MP);
+        bl.leftMargin = u(34); bl.rightMargin = u(54); bl.topMargin = u(176); bl.bottomMargin = u(48);
+        tvPanel.addView(tvBox, bl);
+        tvHint = text("", 17, TvTheme.MUTED, tfMedium, true);
+        FrameLayout.LayoutParams hl = new FrameLayout.LayoutParams(WC, WC, Gravity.BOTTOM | Gravity.START);
+        hl.leftMargin = u(56); hl.bottomMargin = u(13);
         tvPanel.addView(tvHint, hl);
-
-        tvRail = new LinearLayout(this);
-        tvRail.setOrientation(LinearLayout.VERTICAL);
-        tvRail.setPadding(u(10), u(10), u(10), u(12));
-        GradientDrawable rg = new GradientDrawable();
-        rg.setColor(0x09FFFFFF);
-        rg.setCornerRadius(u(26));
-        rg.setStroke(Math.max(1, u(1)), 0x14FFFFFF);
-        tvRail.setBackground(rg);
-        FrameLayout.LayoutParams rl = new FrameLayout.LayoutParams(u(292), WC,
-                Gravity.TOP | Gravity.START);
-        rl.leftMargin = u(64);
-        rl.topMargin = u(112);
-        tvPanel.addView(tvRail, rl);
-
-        tvHead = new LinearLayout(this);
-        tvHead.setOrientation(LinearLayout.HORIZONTAL);
-        tvHead.setGravity(Gravity.CENTER_VERTICAL);
-        FrameLayout.LayoutParams hdl = new FrameLayout.LayoutParams(MP, u(84),
-                Gravity.TOP | Gravity.START);
-        hdl.leftMargin = u(64);
-        hdl.rightMargin = u(64);
-        hdl.topMargin = u(16);
-        tvPanel.addView(tvHead, hdl);
-
         tvPanel.setVisibility(View.GONE);
         root.addView(tvPanel, new FrameLayout.LayoutParams(MP, MP));
-    }
-
-    // Празно състояние: целият екран за съдържанието; иначе съдържанието е вдясно от лентата.
-    private void tvLayoutFor(boolean empty) {
-        FrameLayout.LayoutParams sl=(FrameLayout.LayoutParams)tvScroll.getLayoutParams();sl.leftMargin=u(54);sl.rightMargin=u(54);sl.topMargin=u(214);sl.bottomMargin=u(56);tvScroll.setLayoutParams(sl);
-        tvRail.setVisibility(View.GONE);tvRail.removeAllViews();tvBox.setPadding(0,0,0,0);
-        FrameLayout.LayoutParams h=(FrameLayout.LayoutParams)tvHead.getLayoutParams();h.topMargin=u(126);h.height=u(60);h.leftMargin=u(54);h.rightMargin=u(54);tvHead.setLayoutParams(h);
     }
 
     private void tvShowPanel() {
         if (isFinishing()) return;
         appSection = SECTION_TV;
-        if (appBar != null) appBar.setSection(appSection);
+        if (appBar != null) { appBar.setSection(appSection); appBar.setScrolled(0); }
         if (tvMode) tvLeave(false);
         closeNative(false);
         destroyWeb();
         menuHolder.setVisibility(View.GONE);
+        homeHero = null;
         tvLoad();
         if (tvPanel == null) tvBuildPanel();
         // Докато екранът е отгоре, менюто отдолу не взима фокус.
@@ -7084,46 +6045,22 @@ public class MainActivity extends Activity {
         tvLogoErrRun = 0;
         // При връщане от гледане в категория фокусът отива на последния гледан канал.
         TvChan last = tvLastChan();
-        tvFill(tvSel == TV_HOME || last == null ? null : last.id);
-        tvEpgLoad();
+        tvFill(last == null ? null : last.id);
+        minuteTick();
         updateState();
     }
 
     // Докато се гледа канал или се отваря друг екран, този екран не държи памет:
     // изгледите се махат, а логата се освобождават (на диска остават).
     private void tvPanelRelease() {
-        tvCloseTimeline();
-        if (!tvMode) tvEpgStop();
-        tvOverviewGuide=null;
-        if (tvHeroArtwork != null) tvHeroArtwork.clear();
-        tvHeroArtwork = null;
-        ui.removeCallbacks(tvHeroRun);
-        ui.removeCallbacks(tvRailRun);
-        ui.removeCallbacks(tvPanelClockRun);
+        closeCover();
         if (tvPanel != null) {
             tvPanel.setVisibility(View.GONE);
             tvBox.removeAllViews();
-            tvHead.removeAllViews();
-            tvRail.removeAllViews();
+            tvFilters.removeAllViews();
         }
+        tvOverviewGuide = null;
         tvMain = null;
-        tvHeroCard = null;
-        tvHeroPlate = null;
-        tvHeroWant = null;
-        tvHeroGhost = null;
-        tvHeroName = null;
-        tvHeroChips = null;
-        tvHeroLabTxt = null;
-        tvHeroCatDot = null;
-        tvHeroCatTxt = null;
-        tvHeroDescription = null;
-        tvHeroProgress = null;
-        tvHeroTime = null;
-        tvHeroWatch = null;
-        tvHeroFavourite = null;
-        tvEpgBox = null;
-        tvLiveRow = null;
-        tvHeadClock = null;
         tvLogoTrim();
     }
 
@@ -7131,63 +6068,73 @@ public class MainActivity extends Activity {
     private void tvHidePanelQuiet() {
         tvPanelRelease();
         menuHolder.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-        // Броят на каналите в плочката на менюто следва промените.
-        if (tvTileSub != null) tvTileSub.setText(tvTileSubText());
     }
 
     private void tvHidePanel() {
         menuHolder.setVisibility(View.VISIBLE);
-        tvSel = TV_HOME; // следващото отваряне от менюто започва от „Начало“
+        tvSel = TV_HOME; // следващото отваряне от менюто започва от всички канали
         tvHidePanelQuiet();
-        View f = tvTile != null ? tvTile : (heroView != null ? heroView : firstTile);
-        if (f != null) f.requestFocus();
+        if (firstTile != null) firstTile.requestFocus();
         updateState();
     }
 
-    // Часът в горния десен ъгъл: обновява се в началото на всяка минута, само докато екранът се вижда.
-    private final Runnable tvPanelClockRun = new Runnable() {
-        @Override
-        public void run() {
-            tvPanelClockTick();
+    private void tvFillFilters() {
+        tvFilters.removeAllViews();
+        if (tvChans.isEmpty()) return;
+        int[] count = new int[TV_CAT_NAMES.length];
+        int favourites = 0;
+        for (TvChan c : tvChans) {
+            count[tvCatOfName(c.name)]++;
+            if (prefs.getBoolean("tvfav:" + c.id, false)) favourites++;
         }
-    };
-
-    private void tvPanelClockTick() {
-        ui.removeCallbacks(tvPanelClockRun);
-        if(!tvPanelShown() && !tvListShown())return;
-        if(tvOverviewGuide!=null)tvOverviewGuide.refresh();
-        if(tvPlayerGuide!=null)tvPlayerGuide.refresh();
-        if(tvGuide!=null && SystemClock.elapsedRealtime()-tvGuideLoadedAt>60L*60*1000)tvEpgLoad();
-        long now=System.currentTimeMillis();
-        ui.postDelayed(tvPanelClockRun,60000-now%60000+150);
+        tvAddFilter("Всички  " + tvChans.size(), TV_HOME);
+        if (favourites > 0 || tvFavouritesOnly) tvAddFilter("★  Любими", TV_FAVOURITES);
+        for (int i = 0; i < count.length; i++) if (count[i] > 0) tvAddFilter(TV_CAT_NAMES[i], i);
+        View add = filterChip("＋  Добави", false, this::tvAddFromSite);
+        LinearLayout.LayoutParams lp = lp(WC, u(48)); lp.leftMargin = u(8);
+        tvFilters.addView(add, lp);
+        for (int i = 0; i < tvFilters.getChildCount(); i++) {
+            View chip = tvFilters.getChildAt(i);
+            chip.setPadding(u(18), 0, u(18), 0); // да се виждат всички наведнъж
+            chip.setOnKeyListener((v, key, event) -> {
+                if (key != KeyEvent.KEYCODE_DPAD_DOWN) return false;
+                if (event.getAction() == KeyEvent.ACTION_DOWN) tvFocusContent(); // към същия канал, а не към подробностите вдясно
+                return true;
+            });
+        }
     }
 
-    private void tvFillHead(String sub){
-        tvHead.removeAllViews();tvHead.addView(text("Телевизия",36,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true),new LinearLayout.LayoutParams(0,WC,1));
-        tvHead.addView(filterChip("Всички",!tvFavouritesOnly && tvSel<0,()->{tvFavouritesOnly=false;tvSelect(TV_HOME);tvFillHead("");}),lp(WC,u(46)));
-        LinearLayout.LayoutParams fav=lp(WC,u(46));fav.leftMargin=u(12);tvHead.addView(filterChip("Любими",tvFavouritesOnly,()->{tvFavouritesOnly=true;tvSelect(TV_HOME);tvFillHead("");}),fav);
-        LinearLayout.LayoutParams cat=lp(WC,u(46));cat.leftMargin=u(12);tvHead.addView(filterChip("Категории",!tvFavouritesOnly && tvSel>=0,()->tvCategories()),cat);
-        LinearLayout.LayoutParams epg=lp(WC,u(46));epg.leftMargin=u(16);tvHead.addView(tvDashboardPill(IC_CLOCK,"Пълна програма",()->tvShowTimeline()),epg);
-        LinearLayout.LayoutParams add=lp(WC,u(46));add.leftMargin=u(12);tvHead.addView(tvDashboardPill(IC_PLUS,"Добави",()->tvAddFromSite()),add);tvPanelClockTick();
+    private void tvAddFilter(String label, final int sel) {
+        final boolean chosen = sel == TV_FAVOURITES ? tvFavouritesOnly : !tvFavouritesOnly && tvSel == sel;
+        View chip = filterChip(label, chosen, () -> {
+            tvFavouritesOnly = sel == TV_FAVOURITES;
+            tvSel = tvFavouritesOnly ? TV_HOME : sel;
+            for (int i = 0; i < tvFilters.getChildCount(); i++) {
+                TextView v = (TextView) tvFilters.getChildAt(i);
+                if (v.getTag() != null) TvTheme.chip(v, U, v.getTag().equals(sel));
+            }
+            tvBuildContent();
+        });
+        chip.setTag(sel);
+        LinearLayout.LayoutParams lp = lp(WC, u(48));
+        if (tvFilters.getChildCount() > 0) lp.leftMargin = u(8);
+        tvFilters.addView(chip, lp);
+    }
+
+    // Фокусът отива на избрания филтър над списъка.
+    private boolean tvFocusFilters() {
+        if (!tvPanelShown() || tvFilters.getChildCount() == 0) return false;
+        View chip = tvFilters.findViewWithTag(tvFavouritesOnly ? TV_FAVOURITES : tvSel);
+        return (chip == null ? tvFilters.getChildAt(0) : chip).requestFocusFromTouch();
     }
 
     // Пълни екрана: празно състояние или списък. focusId е каналът, който да остане на фокус.
     private void tvFill(final String focusId) {
-        tvCount(); tvLayoutFor(tvChans.isEmpty()); tvFillHead(""); tvBuildContent();
-        tvHint.setText(TV_HINT_NORMAL);
-        tvPanel.post(()->{if(tvPanelShown())tvFocusContent();});
-    }
-
-    // Колко канала има във всяка категория.
-    private void tvCount() {
-        int n = tvChans.size();
-        tvCatIdx = new int[n];
-        tvCatCnt = new int[TV_CAT_NAMES.length];
-        for (int i = 0; i < n; i++) {
-            int c = tvCatOfName(tvChans.get(i).name);
-            tvCatIdx[i] = c;
-            tvCatCnt[c]++;
-        }
+        tvFillFilters();
+        tvBuildContent();
+        if (focusId != null && tvOverviewGuide != null) tvOverviewGuide.setChannels(guideChannels(true), focusId);
+        tvHint.setText(tvChans.isEmpty() ? "" : TV_HINT_NORMAL);
+        tvPanel.post(() -> { if (tvPanelShown() && cover == null) tvFocusContent(); });
     }
 
     private String tvSrcNames(TvChan c) {
@@ -7199,255 +6146,31 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
-    // ---- лявата лента: Начало, Всички канали, категории ----
-
-    private void tvFillRail() {
-        tvRail.removeAllViews();
-
-        tvRail.addView(tvRailEntry(TV_HOME, "Всички", IC_GRID, tvChans.size(), 0), tvRailLp());
-        View sep = new View(this);
-        sep.setBackgroundColor(0x1AFFFFFF);
-        LinearLayout.LayoutParams sl = lp(MP, Math.max(1, u(1)));
-        sl.leftMargin = u(14);
-        sl.rightMargin = u(14);
-        sl.topMargin = u(2);
-        sl.bottomMargin = u(8);
-        tvRail.addView(sep, sl);
-        for (int i = 0; i < TV_CAT_NAMES.length; i++) {
-            if (tvCatCnt[i] > 0) {
-                tvRail.addView(tvRailEntry(i, TV_CAT_NAMES[i], -1, tvCatCnt[i], TV_CAT_COLORS[i]),
-                        tvRailLp());
-            }
-        }
-        tvRailMark();
-    }
-
-    private LinearLayout.LayoutParams tvRailLp() {
-        LinearLayout.LayoutParams l = lp(MP, u(48));
-        l.bottomMargin = u(6);
-        return l;
-    }
-
-    private View tvRailEntry(final int sel, String label, int icon, int count, int color) {
-        TvRailItem it = new TvRailItem(this, sel, label, icon, count, color);
-        it.setOnFocusChangeListener(tvRailFocus);
-        it.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                tvSelect(sel);
-                tvFocusContent();
-            }
-        });
-        // ▶ приема избраното и отива в съдържанието.
-        it.setOnKeyListener(new View.OnKeyListener() {
-            @Override
-            public boolean onKey(View v, int code, KeyEvent e) {
-                if (e.getAction() == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                    tvSelect(sel);
-                    tvFocusContent();
-                    return true;
-                }
-                return false;
-            }
-        });
-        return it;
-    }
-
-    private void tvRailMark() {
-        for (int i = 0; i < tvRail.getChildCount(); i++) {
-            View v = tvRail.getChildAt(i);
-            if (v instanceof TvRailItem) ((TvRailItem) v).mark(((TvRailItem) v).sel == tvSel);
-        }
-    }
-
-    // Докато се върви по лентата, съдържанието се сменя чак когато спреш.
-    private final View.OnFocusChangeListener tvRailFocus = new View.OnFocusChangeListener() {
-        @Override
-        public void onFocusChange(View v, boolean has) {
-            if (!has || !(v instanceof TvRailItem)) return;
-            tvRailPend = ((TvRailItem) v).sel;
-            ui.removeCallbacks(tvRailRun);
-            if (tvRailPend != tvSel) ui.postDelayed(tvRailRun, 200);
-        }
-    };
-
-    private final Runnable tvRailRun = new Runnable() {
-        @Override
-        public void run() {
-            if (!tvPanelShown() || tvRail == null || !tvRail.hasFocus()) return;
-            if (tvRailPend != tvSel) tvSelect(tvRailPend);
-        }
-    };
-
-    private void tvSelect(int sel) {
-        ui.removeCallbacks(tvRailRun);
-        tvSel = sel;
-        tvRailPend = sel;
-        tvRailMark();
-        tvBuildContent();
-        tvScroll.scrollTo(0, 0);
-    }
-
     private void tvFocusContent() {
-        if(tvOverviewGuide!=null)tvOverviewGuide.focusChannels();
-        else if (tvMain != null) tvMain.requestFocus();
+        if (tvOverviewGuide != null) tvOverviewGuide.focusChannels();
+        else if (tvMain != null) tvMain.requestFocusFromTouch();
     }
-
-    private void tvFocusRail() {
-        for (int i = 0; i < tvRail.getChildCount(); i++) {
-            View v = tvRail.getChildAt(i);
-            if (v instanceof TvRailItem && ((TvRailItem) v).sel == tvSel) {
-                v.requestFocus();
-                return;
-            }
-        }
-    }
-
-    // ---- общи слушатели на плочките ----
-
-    private final View.OnClickListener tvCardClick = new View.OnClickListener() {
-        @Override
-        public void onClick(View v) {
-            if (v instanceof TvCard) tvTuneUser(((TvCard) v).chan, -1);
-        }
-    };
-
-    private final View.OnLongClickListener tvCardLong = new View.OnLongClickListener() {
-        @Override
-        public boolean onLongClick(View v) {
-            if (!(v instanceof TvCard)) return false;
-            tvChannelMenu(((TvCard) v).chan);
-            return true;
-        }
-    };
-
-    // ◀ от първата плочка в реда води обратно към лентата с категории.
-    private final View.OnKeyListener tvCardKeys = new View.OnKeyListener() {
-        @Override
-        public boolean onKey(View v, int code, KeyEvent e) {
-            if (e.getAction() == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_DPAD_LEFT
-                    && tvRail != null && tvRail.getVisibility() == View.VISIBLE
-                    && v instanceof TvCard && ((TvCard) v).edge) {
-                // Само ново натискане: при задържане стрелката спира в началото на реда.
-                if (e.getRepeatCount() == 0) tvFocusRail();
-                return true;
-            }
-            return false;
-        }
-    };
-
-    // Увеличение и сянка, както навсякъде; на екрана „Начало“ картата показва канала на фокус.
-    private final View.OnFocusChangeListener tvCardFocus = new View.OnFocusChangeListener() {
-        @Override
-        public void onFocusChange(View v, boolean has) {
-            tvFocus.onFocusChange(v, has);
-            if (has && v instanceof TvCard && tvHeroCard != null) tvHeroShow(((TvCard) v).chan);
-        }
-    };
-
-    private TvCard tvCardFor(int i, float wU, float plateU) {
-        TvChan c = tvChans.get(i);
-        TvCard t = new TvCard(this, c, tvPicFor(c.name), i + 1, wU, plateU);
-        t.setOnClickListener(tvCardClick);
-        t.setOnLongClickListener(tvCardLong);
-        t.setOnKeyListener(tvCardKeys);
-        t.setTag(R_SCALE, 1.06f);
-        t.setOnFocusChangeListener(tvCardFocus);
-        return t;
-    }
-
-    // ---- съдържанието: „Начало“ (карта и редове) или мрежа ----
 
     private void tvBuildContent() {
-        String selected=tvOverviewGuide==null?null:tvOverviewGuide.selection();
-        ui.removeCallbacks(tvHeroRun);
-        if(tvHeroArtwork!=null)tvHeroArtwork.clear();
-        tvHeroArtwork=null; tvEpgBox=null; tvLiveRow=null; tvMain=null;
-        tvBox.removeAllViews(); tvOverviewGuide=null;
-        if(tvChans.isEmpty()) {
-            LinearLayout empty=new LinearLayout(this);empty.setOrientation(LinearLayout.VERTICAL);empty.setGravity(Gravity.CENTER);
-            empty.addView(text("Твоите канали са тук",38,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true));
-            empty.addView(text("Добави списък или запази канал от познат сайт.",21,T_TEXT2,tfMedium,false),lpTopW(WC,WC,u(18)));
-            tvMain=tvDashboardPill(IC_PLUS,"Добави канали",()->tvAddFromSite());
-            empty.addView(tvMain,lpTopW(WC,u(56),u(24)));
-            tvBox.addView(empty,lp(MP,u(550))); return;
+        String selected = tvOverviewGuide == null ? null : tvOverviewGuide.selection();
+        tvBox.removeAllViews();
+        tvOverviewGuide = null;
+        if (tvChans.isEmpty()) {
+            LinearLayout empty = new LinearLayout(this);
+            empty.setOrientation(LinearLayout.VERTICAL); empty.setGravity(Gravity.CENTER); empty.setClipChildren(false);
+            empty.addView(text("Твоите канали са тук", 44, TvTheme.TEXT, tfCondBold, true), lp(WC, WC));
+            empty.addView(text("Добави готовия списък или запази канал от познат сайт.", 23, TvTheme.MUTED, tfMedium, false), lpTopW(WC, WC, u(12)));
+            tvMain = tvDashboardPill(IC_PLUS, "Добави канали", this::tvAddFromSite);
+            empty.addView(tvMain, lpTopW(WC, u(58), u(28)));
+            tvBox.addView(empty, new FrameLayout.LayoutParams(MP, MP));
+            return;
         }
-        tvOverviewGuide=newGuide(false);
-        TvChan last=tvLastChan();
-        tvOverviewGuide.setChannels(guideChannels(true),selected!=null?selected:last==null?null:last.id);
-        tvOverviewGuide.setGuide(tvGuide,tvEpgError);
-        int height=Math.max(u(450),(root.getHeight()>0?root.getHeight():u(900))-u(232));
-        tvBox.addView(tvOverviewGuide,lp(MP,height)); tvMain=tvOverviewGuide;
-    }
-
-    private void tvBuildHome() {
+        tvOverviewGuide = newGuide(false);
         TvChan last = tvLastChan();
-        if (last == null && !tvChans.isEmpty()) last = tvChans.get(0);
-        tvHeroLast = last;
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        View hero = tvHeroBuild(last);
-        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(0, u(350), 3f);
-        heroLp.rightMargin = u(18);
-        top.addView(hero, heroLp);
-        tvEpgBox = new LinearLayout(this);
-        tvEpgBox.setOrientation(LinearLayout.VERTICAL);
-        tvEpgBox.setPadding(u(16), u(14), u(16), u(12));
-        tvEpgBox.setBackground(tvHeroBg());
-        top.addView(tvEpgBox, new LinearLayout.LayoutParams(0, u(350), 2f));
-        tvBox.addView(top, lp(MP, u(350)));
-        tvMain = tvHeroWatch;
-        tvEpgRender();
-
-        LinearLayout channelsTitle = new LinearLayout(this);
-        channelsTitle.setGravity(Gravity.CENTER_VERTICAL);
-        channelsTitle.addView(text("На живо по телевизията", 24, TvTheme.TEXT, Typeface.DEFAULT_BOLD, true),
-                new LinearLayout.LayoutParams(0, WC, 1f));
-        channelsTitle.addView(tvDashboardPill(IC_GRID, "Всички канали", () -> tvSelect(TV_ALL)), lp(WC, u(42)));
-        tvBox.addView(channelsTitle, lpTopW(MP, u(50), u(12)));
-        HorizontalScrollView live = new HorizontalScrollView(this);
-        live.setHorizontalScrollBarEnabled(false);
-        live.setClipToPadding(false);
-        LinearLayout liveRow = new LinearLayout(this);
-        tvLiveRow = liveRow;
-        liveRow.setPadding(u(4), u(6), u(4), u(8));
-        for (int i = 0; i < Math.min(tvChans.size(), 16); i++) {
-            TvChan channel = tvChans.get(i);
-            LinearLayout tile = tvLiveCard(channel);
-            LinearLayout.LayoutParams l = lp(u(225), u(146));
-            l.rightMargin = u(12);
-            liveRow.addView(tile, l);
-        }
-        live.addView(liveRow);
-        tvBox.addView(live, lp(MP, WC));
-
-        ArrayList<Integer> favourites = new ArrayList<>();
-        for (int i = 0; i < tvChans.size(); i++) if (prefs.getBoolean("tvfav:" + tvChans.get(i).id, false)) favourites.add(i);
-        if (!favourites.isEmpty()) tvBox.addView(tvRow("Любими канали", IC_STAR, 0, favourites), lpTopW(MP, WC, u(12)));
-
-        ArrayList<Integer> recent = new ArrayList<>();
-        for (int i = 0; i < tvChans.size(); i++) if (tvChans.get(i).last > 0) recent.add(i);
-        Collections.sort(recent, (a, b) -> Long.compare(tvChans.get(b).last, tvChans.get(a).last));
-        while (recent.size() > 12) recent.remove(recent.size() - 1);
-        if (!recent.isEmpty()) tvBox.addView(tvRow("Последно гледани", IC_CLOCK, 0, recent), lpTopW(MP, WC, u(12)));
-
-        tvBox.addView(text("Сайтове", 22, TvTheme.TEXT, Typeface.DEFAULT_BOLD, true), lpTopW(MP, WC, u(14)));
-        HorizontalScrollView siteScroll = new HorizontalScrollView(this);
-        siteScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout siteRow = new LinearLayout(this);
-        for (int i = 0; i < Math.min(sites.size(), 10); i++) {
-            final String[] site = sites.get(i);
-            LinearLayout.LayoutParams l = lp(u(180), u(58));
-            l.rightMargin = u(12);
-            siteRow.addView(tvDashboardLink(IC_MONITOR, site[0], () -> openSite(site)), l);
-        }
-        siteRow.addView(tvDashboardLink(IC_GRID, "Всички сайтове", () -> { tvHidePanel(); backToMenu(); }), lp(u(210), u(58)));
-        siteScroll.addView(siteRow);
-        tvBox.addView(siteScroll, lpTopW(MP, WC, u(8)));
-    }
-
-    private StateListDrawable tvDashboardPrimaryBg(int radiusPx) {
-        return TvTheme.control(U,true);
+        tvOverviewGuide.setChannels(guideChannels(true), selected != null ? selected : last == null ? null : last.id);
+        tvOverviewGuide.setGuide(tvGuide, tvEpgError);
+        tvBox.addView(tvOverviewGuide, new FrameLayout.LayoutParams(MP, MP));
+        tvMain = tvOverviewGuide;
     }
 
     private LinearLayout tvDashboardPill(int icon, String title, Runnable action) {
@@ -7462,195 +6185,16 @@ public class MainActivity extends Activity {
         return button;
     }
 
-    private LinearLayout tvDashboardLink(int icon, String title, Runnable action) {
-        LinearLayout v = tvDashboardPill(icon, title, action);
-        v.setBackground(stateBg(TvTheme.SURFACE, TvTheme.SURFACE_ALT, TvTheme.FOCUS, u(14), TvTheme.OUTLINE));
-        return v;
-    }
+    // ---- програмата: една за цялото приложение, остава в паметта и докато се гледа ----
 
-    private LinearLayout tvLiveCard(final TvChan channel) {
-        LinearLayout tile = new LinearLayout(this);
-        tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setPadding(u(16), u(10), u(16), u(10));
-        tile.setBackground(stateBg(TvTheme.SURFACE, TvTheme.SURFACE_ALT, TvTheme.FOCUS, u(16), TvTheme.OUTLINE));
-        tile.setFocusable(true); tile.setClickable(true); tile.setLongClickable(true);
-        tile.setTag("ch:" + channel.id);
-        LinearLayout logoRow = new LinearLayout(this);
-        TvPlate logo = new TvPlate(this, 8, 4, true);
-        logo.setChan(channel.name);
-        logoRow.addView(logo, new LinearLayout.LayoutParams(0, u(42), 1f));
-        TextView badge = text("НА ЖИВО", 11, Color.WHITE, tfMedium, true);
-        badge.setPadding(u(6), u(4), u(6), u(4));
-        badge.setBackground(stateBg(0xFFC91D38, 0xFFC91D38, 0, u(6), 0));
-        logoRow.addView(badge, lp(WC, WC));
-        tile.addView(logoRow);
-        EpgGuide.Event e = tvGuide == null ? null : tvGuide.current(channel.name, System.currentTimeMillis());
-        tile.addView(text(e == null ? channel.name : e.title, 17, TvTheme.TEXT, tfMedium, true), lpTopW(MP, WC, u(8)));
-        tile.addView(text(e == null ? "Програма няма" : tvEventTime(e), 15, TvTheme.MUTED, tfMedium, true));
-        ProgressBar progress = tvProgress();
-        if (e != null) progress.setProgress(tvEventProgress(e));
-        tile.addView(progress, lpTopW(MP, u(4), u(8)));
-        tile.setOnFocusChangeListener((v, focused) -> { tvFocus.onFocusChange(v, focused); if (focused) tvHeroShow(channel); });
-        tile.setOnClickListener(v -> tvTuneUser(channel, -1));
-        tile.setOnLongClickListener(v -> { tvChannelMenu(channel); return true; });
-        return tile;
-    }
-
-    private int firstCat() {
-        for (int c = 0; c < TV_CAT_NAMES.length; c++) {
-            if (tvCatCnt[c] > 0) return c;
-        }
-        return -1;
-    }
-
-    // Ред: заглавие с брой и лента от плочки, която се върти настрани.
-    private View tvRow(String title, int icon, int color, ArrayList<Integer> idx) {
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout hd = new LinearLayout(this);
-        hd.setOrientation(LinearLayout.HORIZONTAL);
-        hd.setGravity(Gravity.CENTER_VERTICAL);
-        hd.setPadding(u(24), 0, 0, 0);
-        if (icon >= 0) {
-            LinearLayout.LayoutParams ilp = lp(u(24), u(24));
-            ilp.rightMargin = u(12);
-            hd.addView(new IconView(this, icon, T_SKY2), ilp);
-        } else {
-            View dot = new View(this);
-            GradientDrawable dg = new GradientDrawable();
-            dg.setColor(TvTheme.MUTED);
-            dg.setCornerRadius(u(4));
-            dot.setBackground(dg);
-            LinearLayout.LayoutParams dlp = lp(u(12), u(12));
-            dlp.rightMargin = u(12);
-            hd.addView(dot, dlp);
-        }
-        hd.addView(text(title, 30, T_TEXT, tfCondBold, true));
-        TextView cnt = text(String.valueOf(idx.size()), 18, T_TEXT3, tfMedium, true);
-        cnt.setPadding(u(12), u(4), 0, 0);
-        hd.addView(cnt);
-        col.addView(hd, lp(MP, u(40)));
-
-        RowScroll hs = new RowScroll(this);
-        hs.setHorizontalScrollBarEnabled(false);
-        hs.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        hs.setClipChildren(false);
-        hs.setClipToPadding(false);
-        hs.setPadding(u(24), u(18), u(24), u(10)); // сверху място за ореола при фокус
-        LinearLayout strip = new LinearLayout(this);
-        strip.setOrientation(LinearLayout.HORIZONTAL);
-        strip.setClipChildren(false);
-        for (int k = 0; k < idx.size(); k++) {
-            TvCard t = tvCardFor(idx.get(k), 212, 118);
-            LinearLayout.LayoutParams tl = lp(t.wPx, t.hPx);
-            if (k > 0) tl.leftMargin = u(16);
-            else t.edge = true;
-            strip.addView(t, tl);
-        }
-        hs.addView(strip, new ViewGroup.LayoutParams(WC, WC));
-        col.addView(hs, lp(MP, u(18 + 160 + 10)));
-        return col;
-    }
-
-    // Мрежа: всички канали или една категория, по пет в ред.
-    private void tvBuildGrid() {
-        int n = tvChans.size();
-        ArrayList<Integer> idx = new ArrayList<>();
-        for (int i = 0; i < n; i++) {
-            if (tvSel == TV_ALL || tvCatIdx[i] == tvSel) idx.add(i);
-        }
-        LinearLayout gh = new LinearLayout(this);
-        gh.setOrientation(LinearLayout.HORIZONTAL);
-        gh.setGravity(Gravity.CENTER_VERTICAL);
-        gh.setPadding(u(24), 0, u(64), 0);
-        if (tvSel == TV_ALL) {
-            LinearLayout.LayoutParams ilp = lp(u(30), u(30));
-            ilp.rightMargin = u(14);
-            gh.addView(new IconView(this, IC_GRID, T_SKY2), ilp);
-        } else {
-            View dot = new View(this);
-            GradientDrawable dg = new GradientDrawable();
-            dg.setColor(TV_CAT_COLORS[tvSel]);
-            dg.setCornerRadius(u(5));
-            dot.setBackground(dg);
-            LinearLayout.LayoutParams dlp = lp(u(14), u(14));
-            dlp.rightMargin = u(14);
-            gh.addView(dot, dlp);
-        }
-        TextView title = text(tvSel == TV_ALL ? "Всички канали" : TV_CAT_NAMES[tvSel], 46, T_TEXT,
-                tfCondBold, true);
-        title.setIncludeFontPadding(false);
-        gh.addView(title);
-        TextView cnt = text(plural(idx.size(), "канал", "канала"), 19, T_TEXT3, tfMedium, true);
-        cnt.setPadding(u(16), u(8), 0, 0);
-        gh.addView(cnt);
-        gh.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        gh.addView(tvKeyChip("◀", "категории"), lp(WC, u(38)));
-        tvBox.addView(gh, lp(MP, u(56)));
-
-        int cols = 5;
-        for (int r = 0; r * cols < idx.size(); r++) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setClipChildren(false);
-            row.setPadding(u(24), 0, 0, 0);
-            for (int k = 0; k < cols && r * cols + k < idx.size(); k++) {
-                TvCard t = tvCardFor(idx.get(r * cols + k), 206, 110);
-                LinearLayout.LayoutParams tl = lp(t.wPx, t.hPx);
-                if (k > 0) tl.leftMargin = u(21);
-                else t.edge = true;
-                if (r == 0 && k == 0) tvMain = t;
-                row.addView(t, tl);
-            }
-            tvBox.addView(row, lpTop(u(r == 0 ? 22 : 20)));
-        }
-    }
-
-    // ---- голямата карта на „Начало“ ----
-
-    private FrameLayout tvHeroCard;
-    private TvPlate tvHeroPlate;
-    private GhostNum tvHeroGhost;
-    private TextView tvHeroName, tvHeroLabTxt, tvHeroCatTxt;
-    private View tvHeroCatDot;
-    private LinearLayout tvHeroChips;
-    private TvChan tvHeroChan, tvHeroWant, tvHeroLast;
-
-    private StateListDrawable tvHeroBg() {
-        int[] cols = {0xFF16142E, 0xFF0E1026, TvTheme.SURFACE};
-        GradientDrawable n = new GradientDrawable(GradientDrawable.Orientation.TL_BR, cols);
-        n.setCornerRadius(u(30));
-        n.setStroke(Math.max(1, u(1)), 0x408FDBFF);
-        GradientDrawable f = new GradientDrawable(GradientDrawable.Orientation.TL_BR, cols);
-        f.setCornerRadius(u(30));
-        f.setStroke(u(3), T_SKY);
-        StateListDrawable sl = new StateListDrawable();
-        sl.addState(new int[]{android.R.attr.state_focused}, f);
-        sl.addState(new int[]{}, n);
-        return sl;
-    }
-
-    private EpgLoader tvEpgLoader;
+    private EpgLoader tvEpgLoader, tvDaysLoader;
     private EpgGuide tvGuide;
     private int tvEpgGeneration;
     private String tvEpgError;
     private long tvGuideLoadedAt;
-    private LinearLayout tvEpgBox, tvLiveRow;
-    private ScrollView tvEpgScroll;
-    private TextView tvHeroDescription, tvHeroTime;
-    private ProgressBar tvHeroProgress;
-    private View tvHeroWatch;
-    private TvArtwork tvHeroArtwork;
-    private LinearLayout tvHeroFavourite;
 
     // Докато стартира канал, програмата не се чете: плеърът и кутията имат друга работа.
-    // При гледане се взема от малкия готов файл 6 секунди след пускането; големият файл се чете само в списъка.
-    private final Runnable tvEpgLoadRun = new Runnable() {
-        @Override
-        public void run() {
-            tvEpgLoad();
-        }
-    };
+    private final Runnable tvEpgLoadRun = this::tvEpgLoad;
 
     private void tvEpgLoadSoon() {
         ui.removeCallbacks(tvEpgLoadRun);
@@ -7659,346 +6203,73 @@ public class MainActivity extends Activity {
 
     private void tvEpgLoad() {
         ui.removeCallbacks(tvEpgLoadRun);
-        if((!tvPanelShown() && !tvMode) || tvChans.isEmpty() || tvEpgLoader!=null)return;
-        // Докато върви видео, програмата не се обновява: само се взема от малкия готов файл, и то веднъж.
-        if(tvMode && tvGuide!=null)return;
-        if(tvGuide!=null && SystemClock.elapsedRealtime()-tvGuideLoadedAt<60L*60*1000)return;
-        final boolean video=tvMode;
-        final int generation=++tvEpgGeneration;
-        ArrayList<String> names=new ArrayList<>();for(TvChan c:tvChans)names.add(c.name);
-        tvEpgError=null;tvEpgLoader=new EpgLoader();
-        tvEpgLoader.setTiming((what,ms)->journalAt("P",ms,"","",what+(video?" (при гледане)":" (в списъка)")));
-        final EpgLoader.Callback done=(guide,error)->ui.post(()->{
-            if(generation!=tvEpgGeneration || isFinishing() || (!tvPanelShown() && !tvMode))return;
-            tvEpgLoader=null;tvGuide=guide;tvGuideLoadedAt=SystemClock.elapsedRealtime();tvEpgError=error;
-            if(tvOverviewGuide!=null)tvOverviewGuide.setGuide(guide,error);
-            if(tvPlayerGuide!=null)tvPlayerGuide.setGuide(guide,error);
-            if(tvTimeline!=null)tvTimeline.setGuide(guide);
-            if(tvMode && tvCur!=null && tvBanner!=null && tvBanner.getVisibility()==View.VISIBLE)tvBannerRefresh();
+        final boolean video = tvMode;
+        if (!video && !homeShown() && !tvPanelShown() && tvTimeline == null || tvChans.isEmpty() || tvEpgLoader != null) return;
+        long age = SystemClock.elapsedRealtime() - tvGuideLoadedAt, hour = 60L * 60 * 1000;
+        // Докато върви видео, нищо не се тегли: само се чете готов малък файл.
+        if (tvGuide != null && age < (video ? 3 * hour : hour)) return;
+        final int generation = ++tvEpgGeneration;
+        ArrayList<String> names = new ArrayList<>();
+        for (TvChan c : tvChans) names.add(c.name);
+        tvEpgLoader = new EpgLoader();
+        tvEpgLoader.setTiming((what, ms) -> journalAt("P", ms, "", "", what + (video ? " (при гледане)" : " (в менюто)")));
+        final EpgLoader.Callback done = (guide, error, last) -> ui.post(() -> {
+            if (generation != tvEpgGeneration || isFinishing()) return;
+            if (last) {
+                tvEpgLoader = null;
+                // След неуспех се опитва отново по-скоро.
+                tvGuideLoadedAt = SystemClock.elapsedRealtime() - (guide == null ? 50L * 60 * 1000 : 0);
+            }
+            if (guide != null) tvGuide = video ? guide.shortened(System.currentTimeMillis()) : guide;
+            tvEpgError = tvGuide == null ? error : null;
+            tvGuideChanged(last);
         });
-        if(video)tvEpgLoader.loadMini(getCacheDir(),done);else tvEpgLoader.load(getCacheDir(),names,done);
+        if (!video) tvEpgLoader.load(getCacheDir(), names, done);
+        else if (tvGuide == null) tvEpgLoader.loadMini(getCacheDir(), done);
+        else tvEpgLoader.loadDays(getCacheDir(), done);
     }
 
+    private void tvGuideChanged(boolean last) {
+        if (homeShown()) homeRefresh();
+        if (tvOverviewGuide != null) tvOverviewGuide.setGuide(tvGuide, tvEpgError);
+        if (tvPlayerGuide != null) tvPlayerGuide.setGuide(tvGuide, tvEpgError);
+        if (tvTimeline != null) {
+            if (!tvTimeline.hasDays()) tvTimeline.setGuide(tvGuide, tvEpgError);
+            if (last) tvDaysLoad();
+        }
+        if (tvMode && tvCur != null && tvBanner != null && tvBanner.getVisibility() == View.VISIBLE) tvBannerRefresh();
+    }
+
+    // Трите дни се четат само за екрана с програмата по часове и се забравят, когато той се затвори.
+    private void tvDaysLoad() {
+        if (tvTimeline == null) return;
+        if (tvDaysLoader != null) tvDaysLoader.cancel();
+        final TvEpgPanel panel = tvTimeline;
+        final EpgLoader loader = tvDaysLoader = new EpgLoader();
+        loader.loadDays(getCacheDir(), (guide, error, last) -> ui.post(() -> {
+            if (tvDaysLoader == loader) tvDaysLoader = null;
+            if (guide != null && tvTimeline == panel) panel.setDays(guide);
+        }));
+    }
+
+    // Спира четенето (преди видео); прочетената програма остава.
     private void tvEpgStop() {
         ui.removeCallbacks(tvEpgLoadRun);
         tvEpgGeneration++;
         if (tvEpgLoader != null) tvEpgLoader.cancel();
         tvEpgLoader = null;
-        tvEpgScroll = null;
-        tvGuide = null;
-        tvEpgError = null;
+    }
+
+    private String tvClock(long time) {
+        return new java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(new java.util.Date(time));
     }
 
     private String tvEventTime(EpgGuide.Event event) {
-        java.text.SimpleDateFormat format = new java.text.SimpleDateFormat("HH:mm", Locale.getDefault());
-        return format.format(new java.util.Date(event.start)) + " – " + format.format(new java.util.Date(event.end));
+        return tvClock(event.start) + " – " + tvClock(event.end);
     }
 
     private int tvEventProgress(EpgGuide.Event e) {
         return (int) Math.max(0, Math.min(1000, (System.currentTimeMillis() - e.start) * 1000 / Math.max(1, e.end - e.start)));
-    }
-
-    private ProgressBar tvProgress() {
-        ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        progress.setMax(1000);
-        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(TvTheme.FOCUS));
-        progress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF2D3554));
-        return progress;
-    }
-
-    private void tvEpgRender() {
-        if (tvEpgBox == null || !tvPanelShown()) return;
-        View focus = getCurrentFocus();
-        String focusTag = focus != null && focus.getTag() instanceof String
-                && ((String) focus.getTag()).startsWith("epg:") ? (String) focus.getTag() : null;
-        int scrollY = tvEpgScroll == null ? 0 : tvEpgScroll.getScrollY();
-        tvEpgScroll = null;
-        tvEpgBox.removeAllViews();
-        LinearLayout title = new LinearLayout(this);
-        title.setGravity(Gravity.CENTER_VERTICAL);
-        title.addView(text("EPG", 26, TvTheme.TEXT, tfCondBold, true), new LinearLayout.LayoutParams(0, WC, 1f));
-        title.addView(text("Днес · " + new java.text.SimpleDateFormat("d MMM", new Locale("bg")).format(new java.util.Date()),
-                15, TvTheme.MUTED, tfMedium, true));
-        tvEpgBox.addView(title, lp(MP, u(36)));
-        if (tvEpgError != null) {
-            TextView error = text(tvEpgError, 14, TvTheme.MUTED, tfMedium, false);
-            error.setMaxLines(2);
-            tvEpgBox.addView(error, lp(MP, WC));
-        }
-        if (tvGuide == null) {
-            tvEpgBox.addView(text(tvEpgError == null ? "Зареждане на програмата…" : "Гледането не зависи от EPG.",
-                    17, TvTheme.MUTED, tfMedium, false), lpTopW(MP, WC, u(24)));
-            if (tvEpgError != null) tvEpgBox.addView(tvDashboardPill(IC_REFRESH, "Опитай отново", () -> { tvEpgLoad(); tvEpgRender(); }), lpTopW(MP, u(44), u(16)));
-            return;
-        }
-        long now = System.currentTimeMillis();
-        long halfHour = 30 * 60 * 1000L;
-        long windowStart = now / halfHour * halfHour;
-        long windowEnd = windowStart + 3 * halfHour;
-        LinearLayout timeline = new LinearLayout(this);
-        timeline.setPadding(u(94), u(4), 0, u(4));
-        java.text.SimpleDateFormat clock = new java.text.SimpleDateFormat("HH:mm", Locale.getDefault());
-        for (int i = 0; i < 3; i++) timeline.addView(text(clock.format(new java.util.Date(windowStart + i * halfHour)),
-                13, TvTheme.MUTED, tfMedium, true), new LinearLayout.LayoutParams(0, WC, 1f));
-        tvEpgBox.addView(timeline, lp(MP, u(28)));
-        ScrollView scroll = new ScrollView(this);
-        tvEpgScroll = scroll;
-        scroll.setVerticalScrollBarEnabled(false);
-        LinearLayout rows = new LinearLayout(this);
-        rows.setOrientation(LinearLayout.VERTICAL);
-        for (TvChan c : tvChans) {
-            LinearLayout row = new LinearLayout(this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setFocusable(true); row.setClickable(true); row.setLongClickable(true);
-            row.setTag("epg:" + c.id);
-            row.setBackground(stateBg(TvTheme.SURFACE, TvTheme.SURFACE_ALT, TvTheme.FOCUS, u(6), TvTheme.OUTLINE));
-            TvPlate logo = new TvPlate(this, 6, 5, true);
-            logo.setChan(c.name);
-            row.addView(logo, lp(u(90), u(48)));
-            LinearLayout events = new LinearLayout(this);
-            long cursorTime = windowStart;
-            for (EpgGuide.Event e : tvGuide.forChannel(c.name, now)) {
-                if (e.start >= windowEnd) break;
-                long start = Math.max(windowStart, e.start), end = Math.min(windowEnd, e.end);
-                if (end <= cursorTime) continue;
-                if (start > cursorTime) events.addView(new View(this), new LinearLayout.LayoutParams(0, 1, start - cursorTime));
-                start = Math.max(start, cursorTime);
-                LinearLayout cell = new LinearLayout(this);
-                cell.setOrientation(LinearLayout.VERTICAL);
-                cell.setPadding(u(8), u(5), u(4), u(4));
-                cell.setBackgroundColor(e.start <= now && e.end > now ? 0xB3444153 : TvTheme.SURFACE);
-                cell.addView(text(e.title, 14, TvTheme.TEXT, tfMedium, true));
-                cell.addView(text(tvEventTime(e), 12, TvTheme.MUTED, tfMedium, true));
-                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, MP, end - start);
-                cp.rightMargin = u(2);
-                events.addView(cell, cp);
-                cursorTime = end;
-            }
-            if (cursorTime == windowStart) {
-                events.addView(text("Няма програма за този канал", 14, TvTheme.MUTED, tfMedium, true), lp(MP, WC));
-            } else if (cursorTime < windowEnd) events.addView(new View(this), new LinearLayout.LayoutParams(0, 1, windowEnd - cursorTime));
-            row.addView(events, new LinearLayout.LayoutParams(0, u(48), 1f));
-            row.setOnClickListener(v -> tvTuneUser(c, -1));
-            row.setOnLongClickListener(v -> { tvChannelMenu(c); return true; });
-            row.setOnFocusChangeListener((v, focused) -> { if (focused) tvHeroShow(c); });
-            rows.addView(row, lpTopW(MP, u(48), u(4)));
-        }
-        scroll.addView(rows);
-        tvEpgBox.addView(scroll, new LinearLayout.LayoutParams(MP, 0, 1f));
-        if (focusTag != null) {
-            View target = findByTag(rows, focusTag);
-            if (target != null) target.requestFocus();
-        }
-        scroll.post(() -> scroll.scrollTo(0, scrollY));
-    }
-
-    private View tvHeroBuild(TvChan channel) {
-        FrameLayout card = new FrameLayout(this);
-        card.setBackground(tvHeroBg());
-        roundClip(card, u(22));
-        // Native gradient artwork keeps the overview light; no hidden player or movie requests.
-        IconView artwork = new IconView(this, IC_TV, 0x33B6B2C3);
-        FrameLayout.LayoutParams art = new FrameLayout.LayoutParams(u(300), u(260), Gravity.END | Gravity.CENTER_VERTICAL);
-        art.rightMargin = u(24);
-        card.addView(artwork, art);
-        tvHeroArtwork = new TvArtwork(this);
-        card.addView(tvHeroArtwork, new FrameLayout.LayoutParams(MP, MP));
-        card.addView(new ScrimView(this, false, new int[]{TvTheme.BACKGROUND, 0xE60D1119, 0x260D1119},
-                new float[]{0f, 0.45f, 1f}), new FrameLayout.LayoutParams(MP, MP));
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(u(26), u(20), u(26), u(20));
-        LinearLayout badgeRow = new LinearLayout(this);
-        badgeRow.setGravity(Gravity.CENTER_VERTICAL);
-        tvHeroPlate = new TvPlate(this, 8, 4, true);
-        badgeRow.addView(tvHeroPlate, lp(u(136), u(52)));
-        tvHeroLabTxt = text("НА ЖИВО", 14, Color.WHITE, tfMedium, true);
-        tvHeroLabTxt.setPadding(u(10), u(6), u(10), u(6));
-        tvHeroLabTxt.setBackground(stateBg(0xFFBD1737, 0xFFBD1737, 0, u(6), 0));
-        badgeRow.addView(tvHeroLabTxt, lp(WC, WC));
-        content.addView(badgeRow, lp(MP, u(52)));
-        tvHeroName = text("", 34, TvTheme.TEXT, Typeface.DEFAULT_BOLD, true);
-        content.addView(tvHeroName, lpTopW(MP, WC, u(10)));
-        tvHeroTime = text("", 19, TvTheme.MUTED, tfMedium, true);
-        content.addView(tvHeroTime, lpTopW(MP, WC, u(8)));
-        tvHeroProgress = tvProgress();
-        content.addView(tvHeroProgress, lpTopW(u(420), u(5), u(10)));
-        tvHeroDescription = text("", 19, TvTheme.MUTED, tfMedium, false);
-        tvHeroDescription.setMaxLines(3);
-        tvHeroDescription.setEllipsize(TextUtils.TruncateAt.END);
-        content.addView(tvHeroDescription, new LinearLayout.LayoutParams(MP, 0, 1f));
-        LinearLayout buttons = new LinearLayout(this);
-        tvHeroWatch = tvDashboardPill(IC_PLAY, "Гледай", () -> { if (tvHeroChan != null) tvTuneUser(tvHeroChan, -1); });
-        tvHeroWatch.setBackground(tvDashboardPrimaryBg(u(14)));
-        tvHeroWatch.setTag("tv:watch");
-        tvHeroWatch.setOnLongClickListener(v -> { if (tvHeroChan != null) tvChannelMenu(tvHeroChan); return true; });
-        buttons.addView(tvHeroWatch, lp(WC, u(54)));
-        LinearLayout.LayoutParams pl = lp(WC, u(54)); pl.leftMargin = u(12);
-        buttons.addView(tvDashboardPill(IC_BARS, "Програма", () -> tvShowProgramme(tvHeroChan)), pl);
-        LinearLayout.LayoutParams ml = lp(WC, u(54)); ml.leftMargin = u(12);
-        tvHeroFavourite = tvDashboardPill(IC_STAR, "Добави в любими", () -> {
-            if (tvHeroChan == null) return;
-            String key = "tvfav:" + tvHeroChan.id;
-            prefs.edit().putBoolean(key, !prefs.getBoolean(key, false)).apply();
-            tvHeroApply(tvHeroChan);
-        });
-        tvHeroFavourite.setOnLongClickListener(v -> { if (tvHeroChan != null) tvChannelMenu(tvHeroChan); return true; });
-        buttons.addView(tvHeroFavourite, ml);
-        content.addView(buttons, lpTopW(MP, u(54), u(12)));
-        card.addView(content, new FrameLayout.LayoutParams(MP, MP));
-        tvHeroCard = card;
-        tvHeroApply(channel);
-        return card;
-    }
-
-    private void tvShowProgramme(TvChan channel) {
-        if (channel == null) return;
-        StringBuilder lines = new StringBuilder();
-        if (tvGuide != null) for (EpgGuide.Event e : tvGuide.forChannel(channel.name, System.currentTimeMillis())) {
-            lines.append(tvEventTime(e)).append("  ").append(e.title).append("\n\n");
-        }
-        showInfo("Програма · " + channel.name, lines.length() == 0 ? "Няма налична програма за този канал." : lines.toString());
-    }
-
-    // Картата показва канала на фокус; смяната се изчаква малко, за да не се бави върху бързо въртене.
-    private final Runnable tvHeroRun = new Runnable() {
-        @Override
-        public void run() {
-            if (tvHeroWant != null && tvPanelShown()) tvHeroApply(tvHeroWant);
-        }
-    };
-
-    private void tvHeroShow(TvChan c) {
-        tvHeroWant = c;
-        ui.removeCallbacks(tvHeroRun);
-        ui.postDelayed(tvHeroRun, 130);
-    }
-
-    private void tvHeroApply(TvChan c) {
-        if (c == null || tvHeroCard == null) return;
-        tvHeroChan = c;
-        if (tvHeroFavourite != null) {
-            ((TextView) tvHeroFavourite.getChildAt(1)).setText(prefs.getBoolean("tvfav:" + c.id, false)
-                    ? "В любими" : "Добави в любими");
-        }
-        tvHeroPlate.setChan(c.name);
-        long now = System.currentTimeMillis();
-        EpgGuide.Event event = tvGuide == null ? null : tvGuide.current(c.name, now);
-        if (tvHeroArtwork != null) tvHeroArtwork.show(event == null ? "" : event.image);
-        tvHeroName.setText(event == null ? c.name : event.title);
-        tvHeroTime.setText(event == null ? c.name + " · Телевизия на живо" : tvEventTime(event)
-                + "  ·  Остават " + Math.max(1, (event.end - now + 59999) / 60000) + " мин");
-        tvHeroDescription.setText(event == null
-                ? "Избери Гледай, за да пуснеш канала. Програмата се зарежда отделно от видеото."
-                : event.description.isEmpty() ? c.name : event.description);
-        tvHeroProgress.setProgress(event == null ? 0 : tvEventProgress(event));
-    }
-
-    private CharSequence tvEmph(String text, String... bold) {
-        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(text);
-        for (String b : bold) {
-            int i = text.indexOf(b);
-            if (i < 0) continue;
-            sb.setSpan(new android.text.style.ForegroundColorSpan(T_TEXT), i, i + b.length(),
-                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            sb.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), i, i + b.length(),
-                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
-        return sb;
-    }
-
-    private View tvStepRow(int n, CharSequence msg) {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(u(26), 0, u(26), 0);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(T_SURF);
-        g.setCornerRadius(u(20));
-        g.setStroke(Math.max(1, u(1.5f)), T_LINE);
-        r.setBackground(g);
-        TextView num = text(String.valueOf(n), 21, T_SKY2, tfCondBold, true);
-        num.setGravity(Gravity.CENTER);
-        GradientDrawable ng = new GradientDrawable();
-        ng.setShape(GradientDrawable.OVAL);
-        ng.setColor(0x2938BDF8);
-        ng.setStroke(Math.max(1, u(1.5f)), T_SKY);
-        num.setBackground(ng);
-        LinearLayout.LayoutParams nlp = lp(u(38), u(38));
-        nlp.rightMargin = u(20);
-        r.addView(num, nlp);
-        TextView t = text("", 21, T_TEXT2, tfMedium, true);
-        t.setText(msg);
-        r.addView(t, new LinearLayout.LayoutParams(0, WC, 1f));
-        return r;
-    }
-
-    private void tvFillEmpty() {
-        LinearLayout mid = new LinearLayout(this);
-        mid.setOrientation(LinearLayout.VERTICAL);
-        mid.setGravity(Gravity.CENTER_HORIZONTAL);
-        mid.setClipChildren(false);
-
-        FrameLayout big = new FrameLayout(this);
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF6FD3FF, 0xFF4F46E5});
-        bg.setCornerRadius(u(36));
-        big.setBackground(bg);
-        big.addView(new IconView(this, IC_TV, T_INK),
-                new FrameLayout.LayoutParams(u(66), u(66), Gravity.CENTER));
-        mid.addView(big, lp(u(128), u(128)));
-
-        TextView title = text("Събери каналите си на едно място", 56, T_TEXT, tfCondBold, true);
-        title.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams tl = lp(MP, WC);
-        tl.topMargin = u(24);
-        mid.addView(title, tl);
-
-        LinearLayout steps = new LinearLayout(this);
-        steps.setOrientation(LinearLayout.VERTICAL);
-        steps.addView(tvStepRow(1, "Отвори сайт с телевизия и пусни канал"), lp(MP, u(70)));
-        LinearLayout.LayoutParams s2 = lp(MP, u(70));
-        s2.topMargin = u(14);
-        steps.addView(tvStepRow(2, tvEmph("Задръж OK и в „Видео на страницата“ избери В ТВ",
-                "OK", "В ТВ")), s2);
-        LinearLayout.LayoutParams s3 = lp(MP, u(70));
-        s3.topMargin = u(14);
-        steps.addView(tvStepRow(3, "Дай име. Същият канал от друг сайт става резервен"), s3);
-        LinearLayout.LayoutParams sl = lp(u(820), WC);
-        sl.topMargin = u(30);
-        mid.addView(steps, sl);
-
-        LinearLayout btns = new LinearLayout(this);
-        btns.setOrientation(LinearLayout.HORIZONTAL);
-        btns.setClipChildren(false);
-        ArrayList<String[]> tsites = tvSites();
-        for (int i = 0; i < tsites.size() && i < 3; i++) {
-            final String[] site = tsites.get(i);
-            View b;
-            if (i == 0) {
-                b = tvPrimary(IC_PLAY, "Отвори " + site[0], 72, 22, new Runnable() {
-                    @Override
-                    public void run() {
-                        tvOpenSite(site);
-                    }
-                });
-                tvMain = b;
-            } else {
-                b = tvPill(-1, site[0], new Runnable() {
-                    @Override
-                    public void run() {
-                        tvOpenSite(site);
-                    }
-                });
-            }
-            LinearLayout.LayoutParams bl = lp(WC, u(72));
-            if (i > 0) bl.leftMargin = u(14);
-            btns.addView(b, bl);
-        }
-        LinearLayout.LayoutParams bll = lp(WC, u(72));
-        bll.topMargin = u(30);
-        mid.addView(btns, bll);
-        tvBox.addView(mid, lp(MP, WC));
     }
 
     // Отваря сайт, за да се запази канал от него. При "Назад" се връща към този екран.
@@ -8011,7 +6282,7 @@ public class MainActivity extends Activity {
                 tvShowPanel();
             }
         };
-        Toast.makeText(this, "Пусни канал, задръж OK и в „Видео на страницата“ избери „В ТВ“",
+        Toast.makeText(this, "Пусни канал, задръж OK и в „Видео на страницата“ избери „Запази в Телевизия“",
                 Toast.LENGTH_LONG).show();
     }
 
@@ -8039,14 +6310,51 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(u(40), u(32), u(40), u(34));
-        card.setBackground(TvTheme.panel(u(20), TvTheme.SURFACE, TvTheme.OUTLINE, U));
-        card.addView(text(title, 34, T_TEXT, Typeface.DEFAULT_BOLD, true));
-        if (sub != null) {
-            TextView s = text(sub, 18, T_TEXT2, tfMedium, false);
+        card.setClipChildren(false); card.setClipToPadding(false);
+        card.setBackground(TvTheme.panel(u(18), 0xFF141C25, 0, 0));
+        TextView heading = text(title, 34, TvTheme.TEXT, tfCondBold, false);
+        heading.setMaxLines(2); heading.setEllipsize(TextUtils.TruncateAt.END); heading.setLineSpacing(0, 0.96f);
+        card.addView(heading);
+        if (sub != null && !sub.isEmpty()) {
+            TextView s = text(sub, 19, TvTheme.MUTED, tfMedium, false);
             s.setPadding(0, u(8), 0, 0);
             card.addView(s);
         }
         return card;
+    }
+
+    // Въпрос с един или два бутона. no = null: само съобщение.
+    private void tvAsk(String title, String message, String yes, final Runnable action, String no) {
+        LinearLayout card = tvCard(title, null);
+        TextView about = text(message, 22, 0xFFCBD4DE, tfMedium, false);
+        about.setLineSpacing(0, 1.08f);
+        int width = message.length() > 300 ? 1080 : no == null ? 640 : 720;
+        LinearLayout box = new LinearLayout(this);
+        box.addView(about, lp(MP, WC));
+        View text = message.isEmpty() ? null : tvLongText(card, box, width - 80, 480, 12);
+        LinearLayout row = TvTheme.buttons(this);
+        View first = tvTextButton(yes, 1, () -> { tvDialogClose(); if (action != null) action.run(); });
+        first.setId(View.generateViewId());
+        if (text != null) text.setNextFocusDownId(first.getId()); // след дългия текст идва главният бутон
+        row.addView(first, new LinearLayout.LayoutParams(0, u(60), 1f));
+        if (no != null) {
+            LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(0, u(60), 1f); second.leftMargin = u(14);
+            row.addView(tvTextButton(no, 0, this::tvDialogClose), second);
+        }
+        card.addView(row, lpTopW(MP, WC, u(24)));
+        tvDialogShow(card, width, first);
+    }
+
+    // Текст в прозорец: който не се побира, се превърта със стрелките и избледнява на ръба, без да минава върху бутоните.
+    private View tvLongText(LinearLayout card, LinearLayout box, int widthUnits, int mostUnits, int topUnits) {
+        box.measure(View.MeasureSpec.makeMeasureSpec(u(widthUnits), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+        int all = box.getMeasuredHeight(), most = u(mostUnits);
+        ScrollView scroll = TvTheme.scroll(this, box, 0);
+        scroll.setFocusable(all > most);
+        scroll.setBackground(new StateListDrawable());
+        scroll.setVerticalFadingEdgeEnabled(true); scroll.setFadingEdgeLength(u(40));
+        card.addView(scroll, lpTopW(MP, Math.min(all, most), u(topUnits)));
+        return scroll;
     }
 
     private void tvDialogShow(LinearLayout card, int widthUnits, final View focus) {
@@ -8071,7 +6379,17 @@ public class MainActivity extends Activity {
         });
         tvDialog = dlg;
         dlg.show();
-        if (focus != null) focus.requestFocus();
+        // По-новите Android може да откажат избора преди първия кадър: тогава прозорецът сам започва оттук.
+        if (focus != null && !focus.requestFocus() && Build.VERSION.SDK_INT >= 26) focus.setFocusedByDefault(true);
+    }
+
+    // Списък в прозорец: дългият се превърта, а светлината около избрания ред не се реже.
+    private void tvScroll(LinearLayout card, LinearLayout list, int top) {
+        int edge = u(18);
+        list.measure(View.MeasureSpec.makeMeasureSpec(u(700), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+        LinearLayout.LayoutParams lp = lpTopW(MP, Math.min(u(500), list.getMeasuredHeight()) + 2 * edge, u(top) - edge);
+        lp.leftMargin = lp.rightMargin = lp.bottomMargin = -edge;
+        card.addView(TvTheme.scroll(this, list, edge), lp);
     }
 
     // Ред за избор в прозорче. style: 0 обикновен, 1 главен (светлосин), 2 опасен (червеникав).
@@ -8092,13 +6410,11 @@ public class MainActivity extends Activity {
         }
         int fg = style == 1 ? Color.WHITE : style == 2 ? TvTheme.FAILURE : T_TEXT;
         if (num != null) {
-            r.addView(text(num, 26, style == 1 ? Color.WHITE : T_SKY2, Typeface.DEFAULT_BOLD, true),
-                    lp(u(44), WC));
+            r.addView(TvTheme.soft(text(num, 26, T_SKY2, tfCondBold, true), T_SKY2), lp(u(44), WC));
         }
-        r.addView(text(label, 24, fg, Typeface.DEFAULT_BOLD, true),
-                new LinearLayout.LayoutParams(0, WC, 1f));
+        r.addView(TvTheme.soft(text(label, 24, fg, tfCondBold, true), fg), new LinearLayout.LayoutParams(0, WC, 1f));
         if (right != null) {
-            TextView rt = text(right, 17, style == 1 ? 0xCCFFFFFF : T_TEXT3, tfMedium, true);
+            TextView rt = TvTheme.soft(text(right, 18, T_TEXT3, tfMedium, true), T_TEXT3);
             LinearLayout.LayoutParams rl = lp(WC, WC);
             rl.leftMargin = u(14);
             r.addView(rt, rl);
@@ -8112,64 +6428,73 @@ public class MainActivity extends Activity {
         return r;
     }
 
-    // Прозорче с поле за име: Запази / Отказ.
+    // Въпрос с един отговор от списък. selected е отбелязаният сега или -1.
+    private void tvChoose(String title, String sub, List<String> labels, int selected, final MovieBrowser.Pick pick) {
+        LinearLayout card = tvCard(title, sub);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        View focus = null;
+        for (int i = 0; i < labels.size(); i++) {
+            final int index = i;
+            View row = tvChoice(null, labels.get(i), i == selected ? "✓" : null, i == selected ? 1 : 0, () -> { tvDialogClose(); pick.picked(index); });
+            list.addView(row, lpTopW(MP, u(62), i == 0 ? 0 : u(10)));
+            if (focus == null || i == selected) focus = row;
+        }
+        tvScroll(card, list, 24);
+        tvDialogShow(card, 820, focus);
+    }
+
+    private EditText tvField(String hint, String value, int type) {
+        EditText et = new EditText(this);
+        et.setBackground(TvTheme.control(U, false));
+        et.setPadding(u(22), u(10), u(22), u(10));
+        et.setHint(hint);
+        et.setTextColor(T_TEXT);
+        et.setHintTextColor(T_TEXT3);
+        ts(et, 28);
+        et.setInputType(type);
+        et.setTypeface(tfMedium);
+        et.setText(value);
+        et.setSelection(et.getText().length());
+        return et;
+    }
+
+    // Прозорче с поле за текст. Затваря се, когато отговорът е приет (true).
+    private interface TvText { boolean done(String text); }
+
+    private void tvAskText(String title, String sub, String hint, String initial, int type, String okLabel, final TvText done) {
+        LinearLayout card = tvCard(title, sub);
+        final EditText et = tvField(hint, initial, type);
+        et.setSingleLine(true);
+        et.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        card.addView(et, lpTopW(MP, u(68), u(22)));
+        final Runnable ok = () -> {
+            Dialog asked = tvDialog;
+            if (done.done(oneLine(et.getText().toString())) && tvDialog == asked) tvDialogClose();
+        };
+        et.setOnEditorActionListener((v, action, event) -> { ok.run(); return true; });
+        LinearLayout btns = new LinearLayout(this);
+        btns.setClipChildren(false);
+        btns.addView(tvPrimary(IC_CHECK, okLabel, 64, 22, ok), lp(WC, u(64)));
+        LinearLayout.LayoutParams cl = lp(WC, u(64));
+        cl.leftMargin = u(14);
+        btns.addView(tvPill(-1, "Отказ", this::tvDialogClose), cl);
+        card.addView(btns, lpTopW(WC, u(64), u(22)));
+        tvDialogShow(card, 760, et);
+        final InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        et.postDelayed(() -> { if (imm != null && et.isShown()) imm.showSoftInput(et, InputMethodManager.SHOW_IMPLICIT); }, 150);
+    }
+
     private interface TvNameCb {
         void done(String name);
     }
 
-    private void tvAskName(String title, String sub, String initial, String okLabel,
-                           final TvNameCb cb) {
-        LinearLayout card = tvCard(title, sub);
-        final EditText et = new EditText(this);
-        et.setBackground(TvTheme.control(U, false));
-        et.setPadding(u(22), u(10), u(22), u(10));
-        et.setText(initial);
-        et.setSelection(et.getText().length());
-        et.setSingleLine(true);
-        et.setHint("Име на канала");
-        et.setTextColor(T_TEXT);
-        et.setHintTextColor(T_TEXT3);
-        ts(et, 28);
-        et.setTypeface(tfMedium);
-        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        et.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        card.addView(et, lpTopW(MP, u(68), u(22)));
-
-        final Runnable ok = new Runnable() {
-            @Override
-            public void run() {
-                String name = oneLine(et.getText().toString());
-                if (name.isEmpty()) {
-                    Toast.makeText(MainActivity.this, "Напиши име на канала", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                if (name.length() > 40) name = name.substring(0, 40).trim();
-                tvDialogClose();
-                cb.done(name);
-            }
-        };
-        et.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-            @Override
-            public boolean onEditorAction(TextView v, int actionId, KeyEvent ev) {
-                ok.run();
-                return true;
-            }
+    private void tvAskName(String title, String sub, String initial, String okLabel, final TvNameCb cb) {
+        tvAskText(title, sub, "Име на канала", initial, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, okLabel, text -> {
+            if (text.isEmpty()) { Toast.makeText(this, "Напиши име на канала", Toast.LENGTH_SHORT).show(); return false; }
+            cb.done(text.length() > 40 ? text.substring(0, 40).trim() : text);
+            return true;
         });
-        LinearLayout btns = new LinearLayout(this);
-        btns.setOrientation(LinearLayout.HORIZONTAL);
-        btns.setClipChildren(false);
-        LinearLayout save = tvPrimary(IC_CHECK, okLabel, 64, 22, ok);
-        btns.addView(save, lp(WC, u(64)));
-        LinearLayout.LayoutParams cl = lp(WC, u(64));
-        cl.leftMargin = u(14);
-        btns.addView(tvPill(-1, "Отказ", new Runnable() {
-            @Override
-            public void run() {
-                tvDialogClose();
-            }
-        }), cl);
-        card.addView(btns, lpTopW(WC, u(64), u(22)));
-        tvDialogShow(card, 760, save);
     }
 
     private interface TvNumCb {
@@ -8177,97 +6502,22 @@ public class MainActivity extends Activity {
     }
 
     private void tvAskNumber(String title, String sub, final int max, final TvNumCb cb) {
-        LinearLayout card = tvCard(title, sub);
-        final EditText et = new EditText(this);
-        et.setBackground(TvTheme.control(U, false));
-        et.setPadding(u(22), u(10), u(22), u(10));
-        et.setSingleLine(true);
-        et.setHint("Номер от 1 до " + max);
-        et.setTextColor(T_TEXT);
-        et.setHintTextColor(T_TEXT3);
-        ts(et, 28);
-        et.setTypeface(tfMedium);
-        et.setInputType(InputType.TYPE_CLASS_NUMBER);
-        et.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        card.addView(et, lpTopW(MP, u(68), u(22)));
-        final Runnable ok = new Runnable() {
-            @Override
-            public void run() {
-                int n = 0;
-                try {
-                    n = Integer.parseInt(et.getText().toString().trim());
-                } catch (NumberFormatException ignored) {
-                    // остава 0: не е число
-                }
-                if (n < 1 || n > max) {
-                    Toast.makeText(MainActivity.this, "Напиши номер от 1 до " + max, Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                tvDialogClose();
-                cb.done(n);
-            }
-        };
-        et.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-            @Override
-            public boolean onEditorAction(TextView v, int actionId, KeyEvent ev) {
-                ok.run();
-                return true;
-            }
+        tvAskText(title, sub, "Номер от 1 до " + max, "", InputType.TYPE_CLASS_NUMBER, "Премести", text -> {
+            int n = text.matches("[0-9]{1,6}") ? Integer.parseInt(text) : 0;
+            if (n < 1 || n > max) { Toast.makeText(this, "Напиши номер от 1 до " + max, Toast.LENGTH_SHORT).show(); return false; }
+            cb.done(n);
+            return true;
         });
-        LinearLayout btns = new LinearLayout(this);
-        btns.setOrientation(LinearLayout.HORIZONTAL);
-        btns.setClipChildren(false);
-        LinearLayout save = tvPrimary(IC_CHECK, "Премести", 64, 22, ok);
-        btns.addView(save, lp(WC, u(64)));
-        LinearLayout.LayoutParams cl = lp(WC, u(64));
-        cl.leftMargin = u(14);
-        btns.addView(tvPill(-1, "Отказ", new Runnable() {
-            @Override
-            public void run() {
-                tvDialogClose();
-            }
-        }), cl);
-        card.addView(btns, lpTopW(WC, u(64), u(22)));
-        tvDialogShow(card, 760, et);
     }
 
-    // ---- запазване на канал от страница (бутон "В ТВ" в опциите) ----
-
-    private View tvSaveBtn(final String url) {
-        LinearLayout b = new LinearLayout(this);
-        b.setOrientation(LinearLayout.HORIZONTAL);
-        b.setGravity(Gravity.CENTER_VERTICAL);
-        b.setPadding(u(16), 0, u(18), 0);
-        b.setFocusable(true);
-        b.setClickable(true);
-        b.setTag("#tvsave:" + url);
-        b.setBackground(stateBg(0xFF0C3550, 0xFF124B73, Color.WHITE, u(18), 0xFF1E5A85));
-        LinearLayout.LayoutParams ilp = lp(u(22), u(22));
-        ilp.rightMargin = u(8);
-        b.addView(new IconView(this, IC_TV, TvTheme.TEXT), ilp);
-        b.addView(text("В ТВ", 17, Color.WHITE, Typeface.DEFAULT_BOLD, true));
-        b.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                runOption("#tvsave:" + url);
-            }
-        });
-        b.setOnFocusChangeListener(focusAnim);
-        return b;
-    }
-
-    // Ред във "Видео на страницата": потокът, бутон "Пусни" и бутон "В ТВ".
+    // Ред във „Видео на страницата“: намереният поток и бутон за запазване като канал.
     private View mediaLine(String url, String label) {
         LinearLayout line = new LinearLayout(this);
-        line.setOrientation(LinearLayout.HORIZONTAL);
         line.setClipChildren(false);
-        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(0, WC, 1f);
-        rl.topMargin = u(8);
-        line.addView(mediaRow(url, label), rl);
-        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(WC, MP);
-        bl.topMargin = u(8);
-        bl.leftMargin = u(10);
-        line.addView(tvSaveBtn(url), bl);
+        line.addView(tag(tvChoice(null, label, shortName(url), 0, () -> runOption("#media:" + url)), "#media:" + url), new LinearLayout.LayoutParams(0, u(58), 1f));
+        LinearLayout.LayoutParams save = lp(WC, u(58));
+        save.leftMargin = u(12);
+        line.addView(tag(tvTextButton("Запази в Телевизия", 0, () -> runOption("#tvsave:" + url)), "#tvsave:" + url), save);
         return line;
     }
 
@@ -8309,9 +6559,9 @@ public class MainActivity extends Activity {
         ig.setStroke(Math.max(1, u(1)), 0x1AFFFFFF);
         info.setBackground(ig);
         info.addView(text("Сайт ", 18, T_TEXT2, tfMedium, true));
-        info.addView(text(src.site, 18, T_TEXT, Typeface.DEFAULT_BOLD, true));
+        info.addView(text(src.site, 18, T_TEXT, tfCondBold, true));
         info.addView(text("   ·   поток ", 18, T_TEXT2, tfMedium, true));
-        info.addView(text(shortName(streamUrl), 18, T_TEXT, Typeface.DEFAULT_BOLD, true),
+        info.addView(text(shortName(streamUrl), 18, T_TEXT, tfCondBold, true),
                 new LinearLayout.LayoutParams(0, WC, 1f));
         card.addView(info, lpTopW(MP, u(64), u(16)));
 
@@ -8345,11 +6595,7 @@ public class MainActivity extends Activity {
                         }
                     }), lpTopW(MP, u(62), u(10)));
         }
-        ScrollView sv = new ScrollView(this);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.addView(list, new ViewGroup.LayoutParams(MP, WC));
-        int hh = Math.min(u(340), u(72) * (tvChans.size() + 1));
-        card.addView(sv, lp(MP, hh));
+        tvScroll(card, list, 24);
         tvDialogShow(card, 840, newRow);
     }
 
@@ -8402,9 +6648,9 @@ public class MainActivity extends Activity {
         tvDialogClose();
         LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(u(46),u(40),u(46),u(36));
         card.setBackground(TvTheme.panel(u(22),TvTheme.SURFACE,TvTheme.OUTLINE,U));
-        card.addView(text("Добави поток · "+source.site,38,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true));
+        card.addView(text("Добави поток · "+source.site,38,TvTheme.TEXT,tfCondBold,true));
         card.addView(text("Въведи директен HTTP или HTTPS адрес на потока.",21,TvTheme.MUTED,tfMedium,true),lpTopW(MP,WC,u(14)));
-        card.addView(text("URL на потока",22,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true),lpTopW(MP,WC,u(30)));
+        card.addView(text("URL на потока",22,TvTheme.TEXT,tfCondBold,true),lpTopW(MP,WC,u(30)));
         final EditText input=new EditText(this);input.setSingleLine(true);input.setHint("https://example.com/live/channel.m3u8");
         input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         input.setImeOptions(EditorInfo.IME_ACTION_DONE);
@@ -8412,7 +6658,7 @@ public class MainActivity extends Activity {
         input.setPadding(u(24),u(12),u(24),u(12));input.setBackground(TvTheme.tinted(U,TvTheme.SURFACE_ALT,TvTheme.FOCUS));
         card.addView(input,lpTopW(MP,u(70),u(12)));
         LinearLayout info=new LinearLayout(this);info.setGravity(Gravity.CENTER_VERTICAL);
-        final TextView badge=text("—",19,TvTheme.MUTED,Typeface.DEFAULT_BOLD,true);badge.setGravity(Gravity.CENTER);badge.setPadding(u(20),u(8),u(20),u(8));badge.setBackground(TvTheme.panel(u(10),TvTheme.BUTTON,0,0));
+        final TextView badge=text("—",19,TvTheme.MUTED,tfCondBold,true);badge.setGravity(Gravity.CENTER);badge.setPadding(u(20),u(8),u(20),u(8));badge.setBackground(TvTheme.panel(u(10),TvTheme.BUTTON,0,0));
         info.addView(badge,lp(WC,WC));
         LinearLayout.LayoutParams hl=lp(WC,WC);hl.leftMargin=u(16);info.addView(text("Реалната проверка се извършва отделно.",20,TvTheme.MUTED,tfMedium,true),hl);
         card.addView(info,lpTopW(MP,WC,u(18)));
@@ -8437,7 +6683,7 @@ public class MainActivity extends Activity {
             tvBannerRefresh();tvDialogClose();if(done!=null)done.run();
         };
         input.setOnEditorActionListener((v,actionId,event)->{if(actionId==EditorInfo.IME_ACTION_DONE){save.run();return true;}return false;});
-        LinearLayout actions=new LinearLayout(this);
+        LinearLayout actions=TvTheme.buttons(this);
         actions.addView(tvTextButton("✓  Запази",1,save),new LinearLayout.LayoutParams(u(260),u(62)));
         LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(u(260),u(62));cl.leftMargin=u(16);
         actions.addView(tvTextButton("Отказ",0,()->{tvDialogClose();if(done!=null)done.run();}),cl);
@@ -8549,7 +6795,7 @@ public class MainActivity extends Activity {
             }
         }
     };
-    private static final String TV_HINT_NORMAL = "↑ ↓ Канали    OK Гледай    0–9 Номер на канал    → Програма    MENU Раздели";
+    private static final String TV_HINT_NORMAL = "OK  Гледай      Задръж OK  Управление      →  Подробности      ←  Категории      0–9  Номер на канал";
 
     private ArrayList<TvGuidePanel.Channel> tvShownList() {
         return guideChannels(tvPanelShown() && tvOverviewGuide != null && !tvMode);
@@ -8723,10 +6969,7 @@ public class MainActivity extends Activity {
                 tvConfirmDelete(c);
             }
         }), lpTopW(MP, u(62), u(10)));
-        ScrollView sv = new ScrollView(this);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.addView(list, new ViewGroup.LayoutParams(MP, WC));
-        card.addView(sv, lpTopW(MP, Math.min(u(380), u(72) * 5), u(24)));
+        tvScroll(card, list, 24);
         tvDialogShow(card, 760, first);
     }
 
@@ -8784,10 +7027,7 @@ public class MainActivity extends Activity {
             }
         });
         list.addView(back, lpTopW(MP, u(62), u(18)));
-        ScrollView sv = new ScrollView(this);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.addView(list, new ViewGroup.LayoutParams(MP, WC));
-        card.addView(sv, lpTopW(MP, Math.min(u(400), u(72) * (c.srcs.size() + 1) + u(8)), u(24)));
+        tvScroll(card, list, 24);
         tvDialogShow(card, 760, first != null ? first : back);
     }
 
@@ -8796,7 +7036,7 @@ public class MainActivity extends Activity {
         TvSrc s = c.srcs.get(i);
         LinearLayout card = tvCard(s.site, s.stream.isEmpty() ? "Само страница, без записан поток"
                 : "Поток: " + shortName(s.stream)
-                + (s.alts.isEmpty() ? "" : "  ·  още " + s.alts.size() + " резервни"));
+                + (s.alts.isEmpty() ? "" : "  ·  още " + plural(s.alts.size(), "резервен", "резервни")));
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         View first = null;
@@ -8851,10 +7091,7 @@ public class MainActivity extends Activity {
         });
         if (first == null) first = back;
         list.addView(back, lpTopW(MP, u(62), first == back ? 0 : u(10)));
-        ScrollView ssv = new ScrollView(this);
-        ssv.setVerticalScrollBarEnabled(false);
-        ssv.addView(list, new ViewGroup.LayoutParams(MP, WC));
-        card.addView(ssv, lpTopW(MP, Math.min(u(440), u(72) * (s.alts.size() + 4)), u(24)));
+        tvScroll(card, list, 24);
         tvDialogShow(card, 760, first);
     }
 
@@ -8870,28 +7107,21 @@ public class MainActivity extends Activity {
         final String url=k<0?s.stream:s.alts.get(k)[0];
         final boolean live=tvMode && tvCur==c;
         final Runnable back=()->{tvDialogClose();if(live)tvStreamPicker();else tvSourceMenu(c,i);};
-        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(u(40),u(30),u(40),u(30));
-        card.setBackground(TvTheme.panel(u(20),TvTheme.BACKGROUND,TvTheme.OUTLINE,U));
-        LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(text("Детайли за потока",38,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true),new LinearLayout.LayoutParams(0,WC,1f));
-        TextView badge=text(k<0?"ОСНОВЕН":"РЕЗЕРВЕН "+(k+1),20,TvTheme.FOCUS,Typeface.DEFAULT_BOLD,true);badge.setPadding(u(20),u(9),u(20),u(9));badge.setBackground(TvTheme.panel(u(10),TvTheme.SURFACE_ALT,0,0));head.addView(badge,lp(WC,WC));
-        card.addView(head,lp(MP,WC));
+        LinearLayout card=tvCard("Подробности за потока",c.name+"  ·  "+s.site);
         String low=nz(url).toLowerCase(Locale.ROOT);
         String format=low.contains(".m3u8")?"HLS (.m3u8)":low.contains(".mpd")?"DASH (.mpd)":low.contains(".mp4")?"Видео файл (.mp4)":"Неизвестен";
         int failures=k<0?Math.max(0,s.fails):Math.max(0,tvAltFails(s.alts.get(k)));
         String check=tvStreamActive(c,i,k)?"Възпроизвежда се":tvSessBad.contains(url)?"Прекъснал в това гледане":"Няма данни";
         String shown=nz(url);int q=shown.indexOf('?');if(q>0)shown=shown.substring(0,q)+"?…";
-        String[][] fields={{"Сайт",s.site},{"Име",k<0?"Основен поток":"Резервен поток "+(k+1)},{"Адрес",shown},{"Хост",hostOf(url)},
+        String[][] fields={{"Поток",k<0?"Основен поток":"Резервен поток "+(k+1)},{"Адрес",shown},{"Хост",hostOf(url)},
                 {"Формат",format},{"Неуспешни опити",String.valueOf(failures)},{"Текуща проверка",check}};
         for(int j=0;j<fields.length;j++){
             LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);
-            line.addView(text(fields[j][0],21,TvTheme.MUTED,Typeface.DEFAULT_BOLD,true),new LinearLayout.LayoutParams(u(240),WC));
-            TextView value=text(fields[j][1],22,TvTheme.TEXT,tfMedium,true);value.setPadding(u(20),u(10),u(20),u(10));
-            value.setBackground(TvTheme.panel(u(10),0xFF0B182B,TvTheme.OUTLINE,U));
-            line.addView(value,new LinearLayout.LayoutParams(0,WC,1f));
-            card.addView(line,lpTopW(MP,WC,u(j==0?24:12)));
+            line.addView(text(fields[j][0],20,TvTheme.MUTED,tfMedium,true),new LinearLayout.LayoutParams(u(230),WC));
+            line.addView(text(fields[j][1],22,TvTheme.TEXT,tfMedium,true),new LinearLayout.LayoutParams(0,WC,1f));
+            card.addView(line,lpTopW(MP,WC,u(j==0?26:14)));
         }
-        LinearLayout actions=new LinearLayout(this);
+        LinearLayout actions=TvTheme.buttons(this);
         TextView play=tvTextButton("▶  Пусни",1,()->{tvDialogClose();tvTuneStream(c,i,k);});
         actions.addView(play,new LinearLayout.LayoutParams(u(200),u(58)));
         if(k>=0){
@@ -8919,7 +7149,7 @@ public class MainActivity extends Activity {
     // "Добави от сайт": избор на сайт, който да се отвори.
     private void tvAddFromSite() {
         LinearLayout card = tvCard("Добави и провери",
-                "Или отвори сайт, пусни канал, задръж OK и в „Видео на страницата“ избери „В ТВ“.");
+                "Или отвори сайт, пусни канал, задръж OK и в „Видео на страницата“ избери „Запази в Телевизия“.");
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         View first = tvManageRows(list);
@@ -8935,10 +7165,7 @@ public class MainActivity extends Activity {
             list.addView(r, lpTopW(MP, u(62), first == null ? 0 : u(10)));
             if (first == null) first = r;
         }
-        ScrollView sv = new ScrollView(this);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.addView(list, new ViewGroup.LayoutParams(MP, WC));
-        card.addView(sv, lpTopW(MP, Math.min(u(440), u(72) * (Math.max(1, tvSites().size()) + 3)), u(24)));
+        tvScroll(card, list, 24);
         tvDialogShow(card, 720, first);
     }
 
@@ -9130,7 +7357,7 @@ public class MainActivity extends Activity {
 
     // Пуска канала. firstSrc е източникът, с който да започне (-1 = основният).
     private void tvTune(TvChan c, int firstSrc) {
-        tvCloseTimeline();
+        closeCover();
         if (c == null || c.srcs.isEmpty() || isFinishing()) return;
         cacheCheckOnZap();
         ensureLayers();
@@ -9197,6 +7424,10 @@ public class MainActivity extends Activity {
         tvStep = -1;
         // Докато се гледа, екранът със списъка не държи памет (изгледи и лога).
         tvPanelRelease();
+        coverBelow(View.INVISIBLE);
+        MovieArtwork.get(this).clear();
+        if (movieStore != null) movieStore.pause();
+        tvEpgStop();
         tvEpgLoadSoon(); // програмата се зарежда чак когато картината вече върви
         menuHolder.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         nativeLayer.setVisibility(View.VISIBLE);
@@ -10013,10 +8244,11 @@ public class MainActivity extends Activity {
     // Излиза от гледането: спира всичко. showPanel връща към списъка с канали.
     private void tvLeave(boolean showPanel) {
         tvCancelNumberEntry();
-        tvCloseTimeline();
+        closeCover();
         if(streamDialog!=null)streamDialog.dismiss();
         boolean was = tvMode;
         tvMode = false;
+        coverBelow(View.VISIBLE);
         tvBufAt = 0;
         tvEpgStop();
         ui.removeCallbacks(tvZapGo);
@@ -10327,17 +8559,11 @@ public class MainActivity extends Activity {
     // ---- екраните върху видеото: чакане, табела с канала, списък ----
 
     private FrameLayout tvWait;
-    private TextView tvWaitNo, tvWaitName, tvWaitMsg;
+    private TextView tvWaitName, tvWaitNow, tvWaitMsg;
+    private TvPlate tvWaitPlate;
     private LinearLayout tvWaitChips;
-    private FrameLayout tvBanner;
-    private LinearLayout tvKeys;
-    private View tvChipZap, tvChipSrc, tvChipStream;
-    private TextView tvBnNo, tvBnName, tvBnSub, tvBnCat;
-    private TvPlate tvBnPlate;
-    private View tvBnCatDot;
+    private TvPlayerBar tvBanner;
     private FrameLayout tvListBox;
-    private LinearLayout tvListCol;
-    private ScrollView tvListScroll;
     private final Runnable tvBannerHideRun = new Runnable() {
         @Override
         public void run() {
@@ -10345,157 +8571,90 @@ public class MainActivity extends Activity {
         }
     };
 
-    private View tvKeyChip(String key, String label) {
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.HORIZONTAL);
-        c.setGravity(Gravity.CENTER_VERTICAL);
-        c.setPadding(u(16), 0, u(18), 0);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(0x5009081C);
-        g.setCornerRadius(u(19));
-        g.setStroke(Math.max(1, u(1)), 0x1FFFFFFF);
-        c.setBackground(g);
-        LinearLayout.LayoutParams kl = lp(WC, WC);
-        kl.rightMargin = u(10);
-        c.addView(text(key, 16, T_SKY2, Typeface.DEFAULT_BOLD, true), kl);
-        c.addView(text(label, 17, T_TEXT2, tfMedium, true));
-        return c;
-    }
-
     private void tvBuildOsd() {
         if (tvWait != null) return;
-        // Екран за чакане: име на канала, какво се опитва, и по един етикет за всеки източник.
+        // Екран за чакане: лого и име на канала, какво се опитва, и по един етикет за всеки източник.
         tvWait = new FrameLayout(this);
-        tvWait.addView(new TvBgView(this), new FrameLayout.LayoutParams(MP, MP));
+        tvWait.setBackground(TvTheme.background());
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         c.setPadding(u(80), 0, u(80), 0);
-        tvWaitNo = text("", 30, T_SKY2, tfCondBold, true);
-        tvWaitNo.setGravity(Gravity.CENTER);
-        c.addView(tvWaitNo, lp(MP, WC));
-        tvWaitName = text("", 110, T_TEXT, tfCondBold, true);
-        tvWaitName.setIncludeFontPadding(false);
+        tvWaitPlate = new TvPlate(this);
+        c.addView(tvWaitPlate, lp(u(300), u(168)));
+        tvWaitName = text("", 54, TvTheme.TEXT, tfCondBold, true);
         tvWaitName.setGravity(Gravity.CENTER);
-        c.addView(tvWaitName, lpTopW(MP, WC, u(4)));
-        tvWaitMsg = text("", 24, T_TEXT2, tfMedium, true);
-        tvWaitMsg.setGravity(Gravity.CENTER);
-        c.addView(tvWaitMsg, lpTopW(MP, WC, u(22)));
+        c.addView(tvWaitName, lpTopW(MP, WC, u(26)));
+        tvWaitNow = text("", 24, TvTheme.BLUE_LIGHT, tfMedium, true);
+        tvWaitNow.setGravity(Gravity.CENTER);
+        c.addView(tvWaitNow, lpTopW(MP, WC, u(4)));
         ProgressBar pb = new ProgressBar(this);
         pb.setIndeterminate(true);
-        pb.getIndeterminateDrawable().setColorFilter(T_SKY, PorterDuff.Mode.SRC_IN);
-        c.addView(pb, lpTopW(u(64), u(64), u(36)));
+        pb.getIndeterminateDrawable().setColorFilter(TvTheme.FOCUS, PorterDuff.Mode.SRC_IN);
+        c.addView(pb, lpTopW(u(56), u(56), u(34)));
+        tvWaitMsg = text("", 22, TvTheme.MUTED, tfMedium, true);
+        tvWaitMsg.setGravity(Gravity.CENTER);
+        c.addView(tvWaitMsg, lpTopW(MP, WC, u(14)));
         tvWaitChips = new LinearLayout(this);
         tvWaitChips.setOrientation(LinearLayout.HORIZONTAL);
         tvWaitChips.setGravity(Gravity.CENTER);
-        c.addView(tvWaitChips, lpTopW(MP, WC, u(34)));
+        c.addView(tvWaitChips, lpTopW(MP, WC, u(26)));
         tvWait.addView(c, new FrameLayout.LayoutParams(MP, WC, Gravity.CENTER));
-        TextView hint = text("OK — отвори сайта  ·  ◀ ▶ друг източник  ·  Назад — отказ", 17, T_TEXT3, tfMedium, true);
+        TextView hint = text("OK  Отвори сайта     ←  Друг поток     →  Друг сайт     Назад  Отказ", 17, TvTheme.MUTED, tfMedium, true);
         FrameLayout.LayoutParams hl = new FrameLayout.LayoutParams(WC, WC,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        hl.bottomMargin = u(44);
+        hl.bottomMargin = u(40);
         tvWait.addView(hint, hl);
         tvWait.setVisibility(View.GONE);
         nativeLayer.addView(tvWait, new FrameLayout.LayoutParams(MP, MP));
 
         tvBuildBanner();
-        tvListBox=new FrameLayout(this);tvListBox.setBackgroundColor(0xE6070E1C);tvListBox.setVisibility(View.GONE);
-        nativeLayer.addView(tvListBox,new FrameLayout.LayoutParams(MP,MP));
+        tvListBox = new FrameLayout(this);
+        // Списъкът е отляво, а картината остава видима отдясно.
+        GradientDrawable shade = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xF70A0E13, 0xF00A0E13, 0xE40A0E13, 0xB00A0E13, 0x5C0A0E13, 0x1A0A0E13, TvTheme.BACKGROUND & 0xFFFFFF});
+        View left = new View(this); left.setBackground(shade);
+        tvListBox.addView(left, new FrameLayout.LayoutParams(u(1400), MP));
+        tvListBox.setVisibility(View.GONE);
+        nativeLayer.addView(tvListBox, new FrameLayout.LayoutParams(MP, MP));
     }
 
-
-    // Долният слой на плеъра (ОК): НА ЖИВО, предаване, прогрес и пет бутона.
-    private LinearLayout tvBannerActions;
-
+    // Долната лента на плеъра: „Сега“, „Следва“ и след ОК бутоните.
     private void tvBuildBanner() {
-        tvBanner = new FrameLayout(this);
-        LinearLayout bottom = new LinearLayout(this);
-        bottom.setOrientation(LinearLayout.VERTICAL);
-        bottom.setPadding(u(54), u(52), u(54), u(28));
-        bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x00101218, 0xEC101218, 0xFF101218}));
-        LinearLayout header = new LinearLayout(this); header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView live = text("● НА ЖИВО", 14, TvTheme.PLAYING, Typeface.DEFAULT_BOLD, true);
-        header.addView(live, lp(WC, WC));
-        tvBnNo = text("", 20, TvTheme.MUTED, tfMedium, true);
-        LinearLayout.LayoutParams number = lp(WC, WC); number.leftMargin = u(22); header.addView(tvBnNo, number);
-        tvBnName = text("", 31, TvTheme.TEXT, Typeface.DEFAULT_BOLD, true);
-        tvBnName.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams name = new LinearLayout.LayoutParams(0, WC, 1f); name.leftMargin = u(12);
-        header.addView(tvBnName, name);
-        tvBnClock = text("", 22, TvTheme.MUTED, tfMedium, true); header.addView(tvBnClock, lp(WC, WC));
-        bottom.addView(header, lp(MP, WC));
-        tvBnProgramme = text("", 30, TvTheme.TEXT, Typeface.DEFAULT_BOLD, true);
-        tvBnProgramme.setEllipsize(TextUtils.TruncateAt.END);
-        bottom.addView(tvBnProgramme, lpTopW(MP, WC, u(12)));
-        tvBnNext = text("", 18, TvTheme.MUTED, tfMedium, true); tvBnNext.setEllipsize(TextUtils.TruncateAt.END);
-        bottom.addView(tvBnNext, lpTopW(MP, WC, u(7)));
-        tvBnProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        tvBnProgress.setMax(1000); tvBnProgress.setProgressDrawable(TvTheme.progress(U));
-        bottom.addView(tvBnProgress, lpTopW(MP, u(5), u(12)));
-        tvBnSub = text("", 18, TvTheme.BLUE_LIGHT, tfMedium, true); tvBnSub.setEllipsize(TextUtils.TruncateAt.END);
-        bottom.addView(tvBnSub, lpTopW(MP, WC, u(10)));
-
-        tvBannerActions = new LinearLayout(this); tvBannerActions.setGravity(Gravity.CENTER_VERTICAL);
-        tvBannerActions.setClipChildren(false); tvBannerActions.setClipToPadding(false);
-        View channels = tvBarButton(IC_BARS, "Канали", this::tvShowList);
         View streams = tvBarButton(IC_PULSE, "Потоци", this::tvStreamPicker);
         streams.setOnLongClickListener(v -> { if (tvCur != null) tvChannelMenu(tvCur); return true; });
-        View guide = tvBarButton(IC_CLOCK, "Програма", this::tvProgrammeDialog);
-        View favourite = tvBarButton(IC_STAR, "Любими", () -> {
-            if (tvCur != null) { String key = "tvfav:" + tvCur.id;
-                prefs.edit().putBoolean(key, !prefs.getBoolean(key, false)).apply(); tvShowBanner(0, null); }
+        View favourite = tvBarButton(IC_STAR, "Любим", () -> {
+            if (tvCur == null) return;
+            String key = "tvfav:" + tvCur.id;
+            prefs.edit().putBoolean(key, !prefs.getBoolean(key, false)).apply(); tvShowBanner(0, null);
         });
-        View settings = tvBarButton(IC_SLIDERS, "Настройки", this::tvPlayerSettings);
         tvStreamControl = (TextView) ((LinearLayout) streams).getChildAt(1);
         tvFavouriteControl = (TextView) ((LinearLayout) favourite).getChildAt(1);
-        View[] buttons = {channels, streams, guide, favourite, settings};
-        for (int i = 0; i < buttons.length; i++) {
-            View button = buttons[i]; button.setId(View.generateViewId());
-            button.setNextFocusUpId(button.getId()); button.setNextFocusDownId(button.getId());
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, u(56), 1f);
-            if (i > 0) lp.leftMargin = u(14); tvBannerActions.addView(button, lp);
-        }
-        for (int i = 0; i < buttons.length; i++) {
-            buttons[i].setNextFocusLeftId(buttons[Math.max(0, i - 1)].getId());
-            buttons[i].setNextFocusRightId(buttons[Math.min(buttons.length - 1, i + 1)].getId());
-        }
-        tvControlsFirst = channels;
-        tvBannerActions.setVisibility(View.GONE);
-        bottom.addView(tvBannerActions, lpTopW(MP, WC, u(20)));
-        tvKeys = new LinearLayout(this); tvKeys.setGravity(Gravity.CENTER_VERTICAL);
-        tvChipZap = text("↑↓ Канал", 16, TvTheme.MUTED, tfMedium, true);
-        tvChipStream = text("← Поток", 16, TvTheme.MUTED, tfMedium, true);
-        tvChipSrc = text("→ Сайт", 16, TvTheme.MUTED, tfMedium, true);
-        tvKeyEnd = text("0–9 Номер на канал · OK Управление", 16, TvTheme.MUTED, tfMedium, true);
-        for (View hint : new View[]{tvChipZap, tvChipStream, tvChipSrc, tvKeyEnd}) {
-            LinearLayout.LayoutParams lp = lp(WC, WC); lp.rightMargin = u(30); tvKeys.addView(hint, lp);
-        }
-        bottom.addView(tvKeys, lpTopW(MP, WC, u(16)));
-        tvBanner.addView(bottom, new FrameLayout.LayoutParams(MP, WC, Gravity.BOTTOM));
-        tvBanner.setVisibility(View.GONE); nativeLayer.addView(tvBanner, new FrameLayout.LayoutParams(MP, MP));
+        tvBanner = new TvPlayerBar(this, U, (canvas, edges, radius, name, waiter) -> tvDrawPlate(canvas, edges, radius, name, waiter, false),
+                tvBarButton(IC_BARS, "Канали", this::tvShowList), tvBarButton(IC_CLOCK, "Програма", this::tvProgrammeDialog), streams,
+                tvBarButton(IC_MONITOR, "Качество", this::tvQualityDialog), favourite, tvBarButton(IC_SLIDERS, "Още", this::tvPlayerSettings));
+        tvBanner.setVisibility(View.GONE);
+        nativeLayer.addView(tvBanner, new FrameLayout.LayoutParams(MP, MP));
     }
 
     // Голям бутон от долния ред: иконка и надпис в средата.
     private View tvBarButton(int icon,String label,Runnable action){
         LinearLayout b=new LinearLayout(this);b.setOrientation(LinearLayout.HORIZONTAL);b.setGravity(Gravity.CENTER);b.setPadding(u(10),0,u(10),0);
         b.setFocusable(true);b.setClickable(true);b.setBackground(TvTheme.control(U,false));
-        LinearLayout.LayoutParams il=lp(u(26),u(26));il.rightMargin=u(12);b.addView(new IconView(this,icon,TvTheme.FOCUS),il);
-        TextView t=text(label,23,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true);t.setSingleLine(true);b.addView(t);
+        LinearLayout.LayoutParams il=lp(u(24),u(24));il.rightMargin=u(11);b.addView(new IconView(this,icon,TvTheme.BLUE_LIGHT),il);
+        TextView t=text(label,21,TvTheme.TEXT,tfCondBold,true);t.setSingleLine(true);b.addView(t);
         b.setContentDescription(label);
         b.setOnClickListener(v->action.run());
         b.setOnFocusChangeListener(TvTheme::focus);
         return b;
     }
 
-    // Настройки на плеъра: качество, пауза, управление на канала, всички раздели.
+    // „Още“ в лентата на плеъра: пауза, управление на канала, всички раздели.
     private void tvPlayerSettings(){
         final TvChan c=tvCur;if(c==null)return;
-        LinearLayout card=tvCard("Настройки",c.name);
+        LinearLayout card=tvCard(c.name,"");
         LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout first=tvChoice(null,"Качество на видеото",qualityName(videoQuality()),1,()->{tvDialogClose();tvQualityDialog();});
+        LinearLayout first=tvChoice(null,player!=null && player.getPlayWhenReady()?"Пауза":"Пусни",null,1,()->{tvDialogClose();tvTogglePause();});
         list.addView(first,lp(MP,u(62)));
-        list.addView(tvChoice(null,player!=null && player.getPlayWhenReady()?"Пауза":"Пусни",null,0,()->{tvDialogClose();tvTogglePause();}),lpTopW(MP,u(62),u(10)));
         list.addView(tvChoice(null,"Управление на канала",null,0,()->{tvDialogClose();tvChannelMenu(c);}),lpTopW(MP,u(62),u(10)));
         list.addView(tvChoice(null,"Всички раздели",null,0,()->{tvDialogClose();showSectionMenu();}),lpTopW(MP,u(62),u(10)));
         list.addView(tvChoice(null,"Назад",null,0,()->tvDialogClose()),lpTopW(MP,u(62),u(10)));
@@ -10503,18 +8662,9 @@ public class MainActivity extends Activity {
         tvDialogShow(card,640,first);
     }
 
-    private TextView tvPauseControl,tvFavouriteControl,tvStreamControl,tvKeyEnd;
-    private View tvControlsFirst;
+    private TextView tvFavouriteControl, tvStreamControl;
     private String tvBannerStatus;
     private long tvBannerStatusUntil;
-    private TextView playerControl(String symbol,String description,Runnable action,boolean main){
-        TextView b=text(symbol,main?27:23,TvTheme.TEXT,tfMedium,true);b.setGravity(Gravity.CENTER);b.setContentDescription(description);b.setClickable(true);b.setFocusable(true);
-        b.setBackground(TvTheme.control(U,false));
-        LinearLayout.LayoutParams l=lp(u(main?72:60),u(main?72:60));l.leftMargin=u(10);l.rightMargin=u(10);b.setLayoutParams(l);b.setOnClickListener(v->action.run());return b;
-    }
-
-    private TextView tvBnProgramme,tvBnNext;
-    private ProgressBar tvBnProgress;
 
     private void tvFadeIn(View v) {
         if (v == null) return;
@@ -10527,10 +8677,7 @@ public class MainActivity extends Activity {
         if (v == tvBanner) tvClockTick();
     }
 
-    // Часовникът в лентата на канала и в лентата на филма: върви само докато лентата се вижда,
-    // обновява се в началото на всяка минута и после не държи нищо.
-    private TextView tvBnClock;
-
+    // Часът и предаването в лентата се обновяват в началото на всяка минута, само докато тя се вижда.
     private final Runnable tvClockRun = new Runnable() {
         @Override
         public void run() {
@@ -10540,13 +8687,9 @@ public class MainActivity extends Activity {
 
     private void tvClockTick() {
         ui.removeCallbacks(tvClockRun);
-        boolean live = tvBanner != null && tvBanner.getVisibility() == View.VISIBLE;
-        if (!live) return;
-        long now = System.currentTimeMillis();
-        String t = new java.text.SimpleDateFormat("HH:mm", Locale.US).format(new java.util.Date(now));
-        if (tvBnClock != null) tvBnClock.setText(t);
-        if(live && tvCur!=null)tvBannerRefresh();
-        ui.postDelayed(tvClockRun, 60000 - now % 60000 + 150);
+        if (tvBanner == null || tvBanner.getVisibility() != View.VISIBLE) return;
+        tvBannerRefresh();
+        ui.postDelayed(tvClockRun, 60000 - System.currentTimeMillis() % 60000 + 150);
     }
 
     private void tvFadeOut(final View v) {
@@ -10576,14 +8719,12 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(tvBannerHideRun);
         tvBannerStatus=null;tvBannerStatusUntil=0;
         tvHideNow(tvBanner);
-        tvHideNow(tvKeys);
     }
 
     private void tvHideListNow() {
         tvHideNow(tvListBox);
-        if(tvListBox!=null)tvListBox.removeAllViews();
-        tvPlayerGuide=null;
-        if(!tvPanelShown())ui.removeCallbacks(tvPanelClockRun);
+        if (tvListBox != null && tvListBox.getChildCount() > 1) tvListBox.removeViewAt(1); // остава само сянката
+        tvPlayerGuide = null;
     }
 
     private boolean tvListShown() {
@@ -10595,9 +8736,10 @@ public class MainActivity extends Activity {
         tvWait.animate().cancel();
         tvWait.setAlpha(1f);
         tvWait.setVisibility(View.VISIBLE);
-        tvWaitNo.setText("Канал " + (tvChans.indexOf(c) + 1));
+        EpgGuide.Event event = tvGuide == null ? null : tvGuide.current(c.name, System.currentTimeMillis());
+        tvWaitPlate.setChan(c.name);
         tvWaitName.setText(c.name);
-        ts(tvWaitName, c.name.length() > 22 ? 64 : c.name.length() > 14 ? 84 : 110);
+        tvWaitNow.setText(event == null ? "Канал " + (tvChans.indexOf(c) + 1) : event.title + "   ·   " + tvEventTime(event));
         tvWaitMsg.setText("");
         tvRefreshWait();
     }
@@ -10644,32 +8786,23 @@ public class MainActivity extends Activity {
             chip.setOrientation(LinearLayout.HORIZONTAL);
             chip.setGravity(Gravity.CENTER_VERTICAL);
             chip.setPadding(u(20), 0, u(22), 0);
-            GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(u(22));
-            if (state == 1) {
-                g.setColor(0x1F38BDF8);
-                g.setStroke(Math.max(1, u(1.5f)), T_SKY);
-            } else {
-                g.setColor(0x12FFFFFF);
-                g.setStroke(Math.max(1, u(1.5f)), 0x1FFFFFFF);
-            }
-            chip.setBackground(g);
+            chip.setBackground(TvTheme.panel(u(22), state == 1 ? 0xFF16364F : 0x99182029, 0, 0));
             GradientDrawable dg = new GradientDrawable();
             dg.setShape(GradientDrawable.OVAL);
-            dg.setColor(state == 1 ? T_SKY : state == 2 ? 0xFFFF6B7A : T_TEXT3);
+            dg.setColor(state == 1 ? TvTheme.FOCUS : state == 2 ? TvTheme.FAILURE : TvTheme.MUTED);
             View dot = new View(this);
             dot.setBackground(dg);
             LinearLayout.LayoutParams dl = lp(u(10), u(10));
             dl.rightMargin = u(10);
             chip.addView(dot, dl);
             chip.addView(text(tvCur.srcs.get(i).site + "  ·  " + word, 18,
-                    state == 1 ? T_TEXT : T_TEXT3, tfMedium, true));
+                    state == 1 ? TvTheme.TEXT : TvTheme.MUTED, tfMedium, true));
             LinearLayout.LayoutParams cl = lp(WC, u(44));
             if (i > 0) cl.leftMargin = u(12);
             tvWaitChips.addView(chip, cl);
         }
         if (n > shown) {
-            TextView more = text("+" + (n - shown), 18, T_TEXT3, tfMedium, true);
+            TextView more = text("+" + (n - shown), 18, TvTheme.MUTED, tfMedium, true);
             LinearLayout.LayoutParams ml = lp(WC, u(44));
             ml.leftMargin = u(12);
             more.setGravity(Gravity.CENTER);
@@ -10677,66 +8810,61 @@ public class MainActivity extends Activity {
         }
     }
 
-    // Табелата с номера и името на канала (и бутоните за управление над нея).
+    // Лентата с канала и предаването. hideMs = 0: остава, докато не бъде скрита.
     private void tvShowBanner(long hideMs, String status) {
         if (tvBanner == null || tvCur == null) return;
-        if(tvControlsOpen)hideMs=0;
-        tvBannerStatus=status;
-        tvBannerStatusUntil=status==null?0:hideMs>0?SystemClock.uptimeMillis()+hideMs:Long.MAX_VALUE;
+        if (tvControlsOpen) hideMs = 0;
+        tvBannerStatus = status;
+        tvBannerStatusUntil = status == null ? 0 : hideMs > 0 ? SystemClock.uptimeMillis() + hideMs : Long.MAX_VALUE;
         tvBannerRefresh();
-        if(!tvControlsOpen){((TextView)tvChipZap).setText("↑↓ Канал");((TextView)tvChipStream).setText("← Поток");((TextView)tvChipSrc).setText("→ Сайт");tvKeyEnd.setText("0–9 Номер на канал · OK Управление");}
-        // Подсказки само за това, което има смисъл: един канал не се сменя, един източник също.
-        tvChipZap.setVisibility(tvChans.size() > 1 ? View.VISIBLE : View.GONE);
-        // ◀ има смисъл и когато няма втори поток: тогава търси още в сайта.
-        tvChipStream.setVisibility(tvControlsOpen ? View.VISIBLE : View.GONE);
-        tvChipSrc.setVisibility(tvControlsOpen ? View.VISIBLE : View.GONE);
         tvFadeIn(tvBanner);
-        tvFadeIn(tvKeys);
         ui.removeCallbacks(tvBannerHideRun);
         if (hideMs > 0) ui.postDelayed(tvBannerHideRun, hideMs);
     }
 
-    private void tvBannerRefresh(){
-        TvChan channel=tvZapIdx>=0 && tvZapIdx<tvChans.size()?tvChans.get(tvZapIdx):tvCur;if(channel==null)return;
-        if(tvBannerStatus!=null && SystemClock.uptimeMillis()>=tvBannerStatusUntil)tvBannerStatus=null;
-        tvFillBanner(channel,tvBannerStatus!=null?tvBannerStatus:tvLine());
-        tvBannerActions.setVisibility(tvControlsOpen ? View.VISIBLE : View.GONE);
-        tvBnSub.setVisibility(tvBannerStatus != null || tvControlsOpen ? View.VISIBLE : View.GONE);
+    private void tvBannerRefresh() {
+        TvChan c = tvZapIdx >= 0 && tvZapIdx < tvChans.size() ? tvChans.get(tvZapIdx) : tvCur;
+        if (c == null) return;
+        if (tvBannerStatus != null && SystemClock.uptimeMillis() >= tvBannerStatusUntil) tvBannerStatus = null;
+        long now = System.currentTimeMillis();
+        EpgGuide.Event event = tvGuide == null ? null : tvGuide.current(c.name, now), next = null;
+        if (tvGuide != null) for (EpgGuide.Event e : tvGuide.forChannel(c.name, now)) if (e.start > now) { next = e; break; }
+        boolean favourite = prefs.getBoolean("tvfav:" + c.id, false);
+        tvBanner.show(tvChans.indexOf(c) + 1, c.name, favourite, event, next, now);
+        String line = tvBannerStatus != null ? tvBannerStatus : tvControlsOpen ? tvLine() : "";
+        tvBanner.setStatus(line, line.startsWith("Не намерих") || line.contains("не тръгна") || line.startsWith("Няма") ? TvTheme.WARNING
+                : line.startsWith("Нов поток") || line.startsWith("Добавих") ? TvTheme.PLAYING : TvTheme.BLUE_LIGHT);
+        tvBanner.setControls(tvControlsOpen);
+        tvFavouriteControl.setText(favourite ? "В любими" : "Любим");
+        tvFavouriteControl.setTextColor(favourite ? TvTheme.WARNING : TvTheme.TEXT);
+        int count = tvStreamCount();
+        tvStreamControl.setText(count > 1 ? "Потоци " + (tvStreamNowIdx() + 1) + "/" + count : "Потоци");
     }
 
-    private void tvShowControls(){
-        tvControlsOpen=true;tvShowBanner(0,null);if(tvControlsFirst!=null)tvControlsFirst.requestFocusFromTouch();
-        tvChipZap.setVisibility(View.VISIBLE);tvChipStream.setVisibility(View.VISIBLE);tvChipSrc.setVisibility(View.VISIBLE);
-        ((TextView)tvChipZap).setText("←→ Избор");((TextView)tvChipStream).setText("OK Отвори");((TextView)tvChipSrc).setText("Назад Чиста картина");tvKeyEnd.setText("0–9 Номер · MENU Раздели");
+    private void tvShowControls() {
+        tvControlsOpen = true;
+        tvShowBanner(0, null);
+        tvBanner.focusFirst();
+        tvControlsKeep();
     }
 
-    private void tvFillBanner(TvChan c, String line) {
-        if(tvPauseControl!=null)tvPauseControl.setText(player!=null && player.getPlayWhenReady()?"❚❚":"▶");
-        if(tvFavouriteControl!=null){boolean fav=prefs.getBoolean("tvfav:"+c.id,false);tvFavouriteControl.setText(fav?"В любими":"Любими");tvFavouriteControl.setTextColor(fav?TvTheme.WARNING:TvTheme.TEXT);}
-        tvBnNo.setText(String.valueOf(tvChans.indexOf(c)+1));tvBnName.setText(c.name);if(tvBnPlate!=null)tvBnPlate.setChan(c.name);
-        tvBnSub.setText(line==null?"":line);
-        {
-            String l=line==null?"":line;
-            int col=TvTheme.BLUE_LIGHT;
-            if(l.startsWith("Не намерих") || l.contains("не тръгна") || l.startsWith("Няма"))col=TvTheme.WARNING;
-            else if(l.startsWith("Търся") || l.startsWith("Проверявам") || l.startsWith("Зареждане") || l.startsWith("Още търся"))col=TvTheme.FOCUS;
-            else if(l.startsWith("Нов поток") || l.startsWith("Добавих"))col=TvTheme.PLAYING;
-            tvBnSub.setTextColor(col);
-        }
-        long now=System.currentTimeMillis();
-        EpgGuide.Event event=tvGuide==null?null:tvGuide.current(c.name,now);
-        tvBnProgramme.setText(event==null?"На живо · "+c.name:event.title);
-        if(tvBnProgress!=null)tvBnProgress.setProgress(event==null?0:tvEventProgress(event));
-        if(tvStreamControl!=null){int count=tvStreamCount();tvStreamControl.setText(count>1?"Потоци "+(tvStreamNowIdx()+1)+"/"+count:"Потоци");}
-        EpgGuide.Event next=null;if(tvGuide!=null)for(EpgGuide.Event e:tvGuide.forChannel(c.name,now))if(e.start>now){next=e;break;}
-        tvBnNext.setText((event==null?"Програмата временно не е достъпна":tvEventTime(event))+(next==null?"":"   •   Следва: "+next.title));
+    // Бутоните се скриват сами, когато известно време не се натиска нищо.
+    private void tvControlsKeep() {
+        ui.removeCallbacks(tvBannerHideRun);
+        ui.postDelayed(tvBannerHideRun, 12000);
     }
 
     private void tvHideBanner() {
-        tvControlsOpen=false;
+        if (tvControlsOpen && (tvDialog != null && tvDialog.isShowing() || streamDialog != null && streamDialog.isShowing() || cover != null)) { tvControlsKeep(); return; }
+        if (tvControlsOpen) tvFocusVideo();
+        tvControlsOpen = false;
         ui.removeCallbacks(tvBannerHideRun);
         tvFadeOut(tvBanner);
-        tvFadeOut(tvKeys);
+    }
+
+    private void tvFocusVideo() {
+        nativeLayer.setFocusableInTouchMode(true);
+        nativeLayer.requestFocusFromTouch();
     }
 
     // Смяна на канала със стрелките: табелата показва избрания веднага, а пускането
@@ -10753,10 +8881,9 @@ public class MainActivity extends Activity {
         tvBannerStatus=t.srcs.get(0).site+" · сайт 1 от "+t.srcs.size();tvBannerStatusUntil=SystemClock.uptimeMillis()+2500;
         tvBannerRefresh();
         tvFadeIn(tvBanner);
-        tvFadeIn(tvKeys);
         ui.removeCallbacks(tvBannerHideRun);
         ui.removeCallbacks(tvZapGo);
-        ui.postDelayed(tvZapGo, 550);
+        ui.postDelayed(tvZapGo, 320);
     }
 
     private final Runnable tvZapGo = new Runnable() {
@@ -10804,34 +8931,26 @@ public class MainActivity extends Activity {
         final View[] preferred={null};
         final View[] firstAction={null};
         final LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(u(30),u(26),u(30),u(20));
-        panel.setBackground(TvTheme.panel(u(20),TvTheme.BACKGROUND,TvTheme.OUTLINE,U));
-        // път и състояние
-        LinearLayout crumbs=new LinearLayout(this);crumbs.setGravity(Gravity.CENTER_VERTICAL);crumbs.setPadding(u(24),u(14),u(24),u(14));
-        crumbs.setBackground(TvTheme.panel(u(14),TvTheme.SURFACE,0,0));
-        crumbs.addView(text("ТВ Сайтове",23,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true));
-        crumbs.addView(text("   /   ",23,TvTheme.MUTED,tfMedium,true));
-        crumbs.addView(text("Телевизия",23,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true));
-        crumbs.addView(text("   /   ",23,TvTheme.MUTED,tfMedium,true));
-        crumbs.addView(text(channel.name,23,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true));
-        crumbs.addView(new View(this),new LinearLayout.LayoutParams(0,1,1f));
+        panel.setPadding(u(40),u(30),u(40),u(26));panel.setClipChildren(false);panel.setClipToPadding(false);
+        panel.setBackground(TvTheme.panel(u(18),0xFF141C25,0,0));
+        LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(text("Потоци",36,TvTheme.TEXT,tfCondBold,true));
+        LinearLayout.LayoutParams of=new LinearLayout.LayoutParams(0,WC,1f);of.leftMargin=u(20);
+        top.addView(text(channel.name,26,TvTheme.BLUE_LIGHT,tfCondBold,true),of);
         boolean onAir=tvMode && tvPlaying && tvCur==channel;
-        crumbs.addView(text(onAir?"●  НА ЖИВО":"●  НЕ ВЪРВИ",21,onAir?TvTheme.PLAYING:TvTheme.WARNING,Typeface.DEFAULT_BOLD,true));
-        panel.addView(crumbs,lp(MP,WC));
-        panel.addView(text("Потоци · "+channel.name,42,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true),lpTopW(MP,WC,u(22)));
-        panel.addView(text("Избери сайт и поток. Задръж OK за управление.",21,TvTheme.MUTED,tfMedium,true),lpTopW(MP,WC,u(6)));
+        top.addView(text(onAir?"●  На живо":"●  Не върви",20,onAir?TvTheme.PLAYING:TvTheme.WARNING,tfCondBold,true));
+        panel.addView(top,lp(MP,WC));
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout sitesPanel=new LinearLayout(this);sitesPanel.setOrientation(LinearLayout.VERTICAL);
-        ScrollView sitesScroll=new ScrollView(this);sitesScroll.setVerticalScrollBarEnabled(false);sitesScroll.addView(sitesPanel);
-        body.addView(sitesScroll,new LinearLayout.LayoutParams(u(310),MP));
-        View divider=new View(this);divider.setBackgroundColor(TvTheme.OUTLINE);
-        LinearLayout.LayoutParams dl=new LinearLayout.LayoutParams(Math.max(1,u(1)),MP);dl.leftMargin=u(22);dl.rightMargin=u(26);body.addView(divider,dl);
-        final LinearLayout right=new LinearLayout(this);right.setOrientation(LinearLayout.VERTICAL);
-        body.addView(right,new LinearLayout.LayoutParams(0,MP,1f));
-        panel.addView(body,lpTopW(MP,u(470),u(22)));
+        final int edge=u(16);body.setClipChildren(false);
+        LinearLayout.LayoutParams sl=new LinearLayout.LayoutParams(u(310)+2*edge,MP);sl.leftMargin=sl.topMargin=sl.rightMargin=sl.bottomMargin=-edge;
+        body.addView(TvTheme.scroll(this,sitesPanel,edge),sl);
+        final LinearLayout right=new LinearLayout(this);right.setOrientation(LinearLayout.VERTICAL);right.setClipChildren(false);
+        LinearLayout.LayoutParams rl=new LinearLayout.LayoutParams(0,MP,1f);rl.leftMargin=u(34);body.addView(right,rl);
+        panel.addView(body,lpTopW(MP,u(500),u(24)));
         final Runnable[] fill={null};
         final Runnable paintSites=()->{
-            for(int j=0;j<siteViews.size();j++)siteViews.get(j).setBackground(j==selected[0]?TvTheme.tinted(U,TvTheme.SURFACE_ALT,TvTheme.FOCUS):TvTheme.control(U,false));
+            for(int j=0;j<siteViews.size();j++)siteViews.get(j).setBackground(TvTheme.control(U,j==selected[0]));
         };
         fill[0]=()->{
             right.removeAllViews();preferred[0]=null;firstAction[0]=null;
@@ -10839,8 +8958,8 @@ public class MainActivity extends Activity {
             final TvSrc source=channel.srcs.get(si);
             boolean here=tvMode && tvPlaying && tvCur==channel && tvSrcNowIdx()==si;
             LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);
-            head.addView(text(source.site,34,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true),new LinearLayout.LayoutParams(0,WC,1f));
-            if(here){TextView badge=text("Активен сайт",18,TvTheme.PLAYING,Typeface.DEFAULT_BOLD,true);badge.setPadding(u(14),u(6),u(14),u(6));badge.setBackground(TvTheme.panel(u(8),0x3327D3A0,0,0));head.addView(badge,lp(WC,WC));}
+            head.addView(text(source.site,34,TvTheme.TEXT,tfCondBold,true),new LinearLayout.LayoutParams(0,WC,1f));
+            if(here){TextView badge=text("Активен сайт",18,TvTheme.PLAYING,tfCondBold,true);badge.setPadding(u(14),u(6),u(14),u(6));badge.setBackground(TvTheme.panel(u(8),0x3327D3A0,0,0));head.addView(badge,lp(WC,WC));}
             right.addView(head,lp(MP,WC));
             String last=source.ok>0?"Последно успешно гледане: "+android.text.format.DateFormat.format("dd.MM.yyyy HH:mm",source.ok):"Последно успешно гледане: няма данни";
             right.addView(text(last,19,TvTheme.MUTED,tfMedium,true),lpTopW(MP,WC,u(8)));
@@ -10870,14 +8989,14 @@ public class MainActivity extends Activity {
             }
             if(count==0){
                 LinearLayout empty=new LinearLayout(this);empty.setOrientation(LinearLayout.VERTICAL);empty.setPadding(u(26),u(22),u(26),u(22));
-                empty.setBackground(TvTheme.panel(u(16),TvTheme.SURFACE,TvTheme.OUTLINE,U));
-                empty.addView(text("●  Без записан поток",27,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true));
+                empty.setBackground(TvTheme.panel(u(12),0xFF1A232D,0,0));
+                empty.addView(text("Без записан поток",26,TvTheme.TEXT,tfCondBold,true));
                 empty.addView(text("Добави адрес или потърси от сайта.",20,TvTheme.MUTED,tfMedium,false),lpTopW(MP,WC,u(10)));
                 rows.addView(empty,lp(MP,WC));
             }
-            ScrollView sv=new ScrollView(this);sv.setVerticalScrollBarEnabled(false);sv.addView(rows);
-            LinearLayout.LayoutParams svl=new LinearLayout.LayoutParams(MP,0,1f);svl.topMargin=u(18);right.addView(sv,svl);
-            LinearLayout actions=new LinearLayout(this);actions.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams svl=new LinearLayout.LayoutParams(MP,0,1f);svl.topMargin=u(18)-edge;svl.leftMargin=svl.rightMargin=-edge;
+            right.addView(TvTheme.scroll(this,rows,edge),svl);
+            LinearLayout actions=new LinearLayout(this);actions.setGravity(Gravity.CENTER_VERTICAL);actions.setClipChildren(false);
             View add=tvBarButton(IC_PLUS,"Добави поток",()->{if(streamDialog!=null)streamDialog.dismiss();tvAddStreamDialog(channel,si,()->tvStreamPicker());});
             View more=tvBarButton(IC_REFRESH,"Намери още",()->{
                 if(streamDialog!=null)streamDialog.dismiss();
@@ -10909,8 +9028,9 @@ public class MainActivity extends Activity {
             int cnt=(s.stream!=null && !s.stream.isEmpty()?1:0)+s.alts.size();
             LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(u(22),u(13),u(22),u(13));
             card.setFocusable(true);card.setFocusableInTouchMode(true);card.setClickable(true);
-            card.addView(text(s.site,25,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true));
-            card.addView(text(cnt==0?"Без записан поток":cnt==1?"1 поток":cnt+" потока",19,cnt==0?TvTheme.WARNING:TvTheme.MUTED,tfMedium,true),lpTopW(MP,WC,u(4)));
+            card.addView(text(s.site,25,TvTheme.TEXT,tfCondBold,true));
+            int note=cnt==0?TvTheme.WARNING:TvTheme.MUTED;
+            card.addView(TvTheme.soft(text(cnt==0?"Без записан поток":cnt==1?"1 поток":cnt+" потока",19,note,tfMedium,true),note),lpTopW(MP,WC,u(4)));
             card.setOnFocusChangeListener((v,has)->{
                 if(has && selected[0]!=idx){selected[0]=idx;paintSites.run();fill[0].run();}
             });
@@ -10928,7 +9048,7 @@ public class MainActivity extends Activity {
         paintSites.run();
         fill[0].run();
         panel.addView(text("OK  Избор      ◀ ▶  Смяна на панел      Задръж OK  Управление      Назад  Затвори",18,TvTheme.MUTED,tfMedium,true),lpTopW(MP,WC,u(18)));
-        final AlertDialog dialog=new AlertDialog.Builder(this).setView(panel).create();
+        final Dialog dialog=new Dialog(this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);dialog.setContentView(panel);
         streamDialog=dialog;
         dialog.setOnDismissListener(d->{if(streamDialog==dialog)streamDialog=null;hideSystemBars();});
         dialog.show();
@@ -10945,11 +9065,11 @@ public class MainActivity extends Activity {
         LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.VERTICAL);row.setPadding(u(24),u(14),u(24),u(14));row.setMinimumHeight(u(88));
         row.setFocusable(true);row.setFocusableInTouchMode(true);row.setClickable(true);row.setLongClickable(true);
         row.setBackground(TvTheme.control(U,false));
-        LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);
-        line.addView(text((active?"▶   ":"○   ")+title,25,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true),new LinearLayout.LayoutParams(0,WC,1f));
-        line.addView(text(status,20,statusColor,tfMedium,true),lp(WC,WC));
+        LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);line.setDuplicateParentStateEnabled(true);
+        line.addView(text((active?"▶   ":"")+title,25,TvTheme.TEXT,tfCondBold,true),new LinearLayout.LayoutParams(0,WC,1f));
+        line.addView(TvTheme.soft(text(status,20,statusColor,tfMedium,true),statusColor),lp(WC,WC));
         row.addView(line,lp(MP,WC));
-        row.addView(text(host,20,TvTheme.MUTED,tfMedium,true),lpTopW(MP,WC,u(6)));
+        row.addView(TvTheme.soft(text(host,20,TvTheme.MUTED,tfMedium,true),TvTheme.MUTED),lpTopW(MP,WC,u(6)));
         row.setContentDescription(title+". "+host+". "+status+". OK за гледане. Задръж OK за подробности.");
         row.setOnClickListener(v->onPlay.run());
         row.setOnLongClickListener(v->{onDetails.run();return true;});
@@ -10958,34 +9078,41 @@ public class MainActivity extends Activity {
 
     // Обикновен бутон с текст за прозорчетата. style: 0 обикновен, 1 главен (син), 2 опасен.
     private TextView tvTextButton(String label,int style,Runnable action){
-        TextView b=text(label,23,style==2?TvTheme.FAILURE:Color.WHITE,Typeface.DEFAULT_BOLD,true);
+        TextView b=TvTheme.tint(text(label,23,TvTheme.TEXT,tfCondBold,true),style==2?TvTheme.FAILURE:TvTheme.TEXT);
         b.setGravity(Gravity.CENTER);b.setPadding(u(26),0,u(26),0);b.setFocusable(true);b.setFocusableInTouchMode(true);b.setClickable(true);
         b.setBackground(style==1?TvTheme.control(U,true):style==2?TvTheme.tinted(U,0x26FF6576,0x66FF6576):TvTheme.control(U,false));
         b.setOnClickListener(v->action.run());
         return b;
     }
 
-    // Списъкът на каналите върху видеото.
+    // Списъкът на каналите върху видеото: отляво, за да се вижда картината. ← показва само любимите.
+    private boolean tvListFavourites;
     private void tvShowList() {
-        if(tvChans.isEmpty() || tvListBox==null || !tvMode)return;
-        tvHideBannerNow();ui.removeCallbacks(tvZapGo);tvZapIdx=-1;
-        tvListBox.removeAllViews();
-        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(u(48),u(32),u(48),u(32));
-        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(text("Списък с канали",38,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true),new LinearLayout.LayoutParams(0,WC,1f));
-        header.addView(tvDashboardPill(IC_PLAY,"Пауза / Пусни",()->tvTogglePause()),lp(WC,u(48)));
-        header.addView(tvDashboardPill(IC_SLIDERS,"Качество",()->tvQualityDialog()),lp(WC,u(48)));
-        header.addView(tvDashboardPill(IC_TV,"Към видеото",()->tvHideListNow()),lp(WC,u(48)));
-        content.addView(header,lp(MP,u(64)));
-        tvPlayerGuide=newGuide(true);tvPlayerGuide.setChannels(guideChannels(false),tvCur==null?null:tvCur.id);
-        tvPlayerGuide.setGuide(tvGuide,tvEpgError);
-        LinearLayout.LayoutParams panel=new LinearLayout.LayoutParams(MP,0,1f);panel.topMargin=u(18);content.addView(tvPlayerGuide,panel);
-        content.addView(text("↑ ↓ Избери канал   OK Гледай   0–9 Номер   → Програма   Назад Затвори",17,TvTheme.MUTED,tfMedium,true),lpTopW(MP,WC,u(14)));
-        tvListBox.addView(content,new FrameLayout.LayoutParams(MP,MP));
-        tvListBox.setAlpha(1f);tvListBox.setVisibility(View.VISIBLE);tvListBox.bringToFront();
+        if (tvChans.isEmpty() || tvListBox == null || !tvMode) return;
+        tvHideBannerNow(); ui.removeCallbacks(tvZapGo); tvZapIdx = -1;
+        tvHideListNow();
+        ArrayList<TvGuidePanel.Channel> all = guideChannels(false), favourites = new ArrayList<>();
+        for (TvGuidePanel.Channel c : all) if (c.favourite) favourites.add(c);
+        if (favourites.isEmpty()) tvListFavourites = false;
+        LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL);
+        content.setClipChildren(false); content.setClipToPadding(false);
+        content.setPadding(u(34), u(30), u(34), u(26));
+        LinearLayout header = new LinearLayout(this); header.setGravity(Gravity.CENTER_VERTICAL); header.setPadding(u(20), 0, 0, 0);
+        header.addView(text(tvListFavourites ? "★  Любими" : "Канали", 34, TvTheme.TEXT, tfCondBold, true));
+        LinearLayout.LayoutParams other = lp(WC, WC); other.leftMargin = u(26);
+        if (!favourites.isEmpty()) header.addView(text(tvListFavourites ? "←  Всички" : "←  Любими", 21, TvTheme.MUTED, tfMedium, true), other);
+        content.addView(header, lp(MP, u(52)));
+        tvPlayerGuide = newGuide(true);
+        tvPlayerGuide.setChannels(tvListFavourites ? favourites : all, tvCur == null ? null : tvCur.id);
+        tvPlayerGuide.setGuide(tvGuide, tvEpgError);
+        if (tvCur != null) tvPlayerGuide.setPlaying(tvCur.id);
+        LinearLayout.LayoutParams panel = new LinearLayout.LayoutParams(MP, 0, 1f); panel.topMargin = u(10); content.addView(tvPlayerGuide, panel);
+        TextView hint = text("OK  Гледай     →  Подробности     0–9  Номер     Назад  Затвори", 17, TvTheme.MUTED, tfMedium, true);
+        hint.setPadding(u(20), 0, 0, 0); content.addView(hint, lpTopW(MP, WC, u(12)));
+        tvListBox.addView(content, new FrameLayout.LayoutParams(MP, MP));
+        tvListBox.setAlpha(1f); tvListBox.setVisibility(View.VISIBLE); tvListBox.bringToFront();
         tvPlayerGuide.focusChannels();
-        tvEpgLoad();tvPanelClockTick();
+        minuteTick();
     }
 
     private final ChannelNumberInput tvNumberInput = new ChannelNumberInput();
@@ -11003,9 +9130,7 @@ public class MainActivity extends Activity {
 
     private boolean tvNumberContext() {
         if (getCurrentFocus() instanceof EditText || (tvDialog != null && tvDialog.isShowing())
-                || (sectionDialog != null && sectionDialog.isShowing())
-                || (streamDialog != null && streamDialog.isShowing())
-                || (programmeDialog != null && programmeDialog.isShowing())) return false;
+                || (streamDialog != null && streamDialog.isShowing())) return false;
         return !isFinishing() && hasWindowFocus() && (tvMode || tvPanelShown()
                 || (appSection == SECTION_HOME && web == null && !nativeActive()
                 && menuHolder != null && menuHolder.isShown()));
@@ -11042,8 +9167,8 @@ public class MainActivity extends Activity {
         TvChan channel = tvChans.get(index);
         tvCancelNumberEntry();
         if (tvMode && channel == tvCur && tvPlaying) {
-            tvCloseTimeline(); tvHideListNow(); tvHideBannerNow();
-            nativeLayer.setFocusableInTouchMode(true); nativeLayer.requestFocusFromTouch();
+            closeCover(); tvHideListNow(); tvHideBannerNow();
+            tvFocusVideo();
             tvShowBanner(2500, null);
         } else tvTuneUser(channel, -1);
     }
@@ -11096,7 +9221,11 @@ public class MainActivity extends Activity {
             return true;
         }
         if (tvListShown()) return super.dispatchKeyEvent(e);
-        if(tvControlsOpen && tvBanner!=null && (code==KeyEvent.KEYCODE_DPAD_LEFT || code==KeyEvent.KEYCODE_DPAD_RIGHT || code==KeyEvent.KEYCODE_DPAD_UP || code==KeyEvent.KEYCODE_DPAD_DOWN || code==KeyEvent.KEYCODE_DPAD_CENTER || code==KeyEvent.KEYCODE_ENTER || code==KeyEvent.KEYCODE_NUMPAD_ENTER))return super.dispatchKeyEvent(e);
+        if (tvControlsOpen && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
+                || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+            tvControlsKeep();
+            return super.dispatchKeyEvent(e);
+        }
         // Звукът се оправя от системата.
         if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN
                 || code == KeyEvent.KEYCODE_VOLUME_MUTE) {
@@ -11147,7 +9276,6 @@ public class MainActivity extends Activity {
         }
         return true;
     }
-
 
     // ---- готов списък канали, проверка на линковете, неработещи ----
 
@@ -11463,10 +9591,7 @@ public class MainActivity extends Activity {
             if (first == null) first = row[0];
             rows++;
         }
-        ScrollView sv = new ScrollView(this);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.addView(list, new ViewGroup.LayoutParams(MP, WC));
-        card.addView(sv, lpTopW(MP, Math.min(u(430), u(72) * rows), u(20)));
+        tvScroll(card, list, 24);
         LinearLayout yes = tvChoice(null, "Добави избраните", null, 1, new Runnable() {
             @Override
             public void run() {
@@ -11497,7 +9622,7 @@ public class MainActivity extends Activity {
             ((TextView) v).setText((on ? "✓  " : "") + count + " канала");
             ((TextView) v).setTextColor(on ? TvTheme.BLUE_LIGHT : T_TEXT3);
         }
-        row.setBackground(on ? TvTheme.tinted(U, 0x264C8DFF, 0x994C8DFF) : TvTheme.control(U, false));
+        row.setBackground(TvTheme.control(U, on));
     }
 
     // ---- "не работи" ----
@@ -11770,10 +9895,7 @@ public class MainActivity extends Activity {
             }
         });
         list.addView(back, lpTopW(MP, u(62), u(10)));
-        ScrollView sv = new ScrollView(this);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.addView(list, new ViewGroup.LayoutParams(MP, WC));
-        card.addView(sv, lpTopW(MP, Math.min(u(420), u(72) * (bad.size() + 3)), u(24)));
+        tvScroll(card, list, 24);
         tvDialogShow(card, 760, first);
     }
 
@@ -11866,10 +9988,7 @@ public class MainActivity extends Activity {
         });
         list.addView(back, lpTopW(MP, u(62), u(10)));
         if (first == null) first = back;
-        ScrollView sv = new ScrollView(this);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.addView(list, new ViewGroup.LayoutParams(MP, WC));
-        card.addView(sv, lpTopW(MP, Math.min(u(420), u(72) * (tvParked.size() + 3)), u(24)));
+        tvScroll(card, list, 24);
         tvDialogShow(card, 760, first);
     }
 
@@ -12055,7 +10174,7 @@ public class MainActivity extends Activity {
         cover.setBackground(TvTheme.background());
         cover.setClickable(true);
         cover.setPadding(u(120), u(60), u(120), u(60));
-        cover.addView(hvCentered("Обновявам потоците", 44, TvTheme.TEXT, Typeface.DEFAULT_BOLD, 0), lp(MP, WC));
+        cover.addView(hvCentered("Обновявам потоците", 44, TvTheme.TEXT, tfCondBold, 0), lp(MP, WC));
         hvLine = hvCentered("", 26, TvTheme.BLUE_LIGHT, tfMedium, 0);
         cover.addView(hvLine, lpTopW(MP, WC, u(22)));
         hvBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -12066,7 +10185,7 @@ public class MainActivity extends Activity {
             // цветът на лентата остава по подразбиране
         }
         cover.addView(hvBar, lpTopW(u(900), u(12), u(28)));
-        hvCount = hvCentered("", 28, TvTheme.TEXT, Typeface.DEFAULT_BOLD, 0);
+        hvCount = hvCentered("", 28, TvTheme.TEXT, tfCondBold, 0);
         cover.addView(hvCount, lpTopW(MP, WC, u(20)));
         hvSub = hvCentered("", 21, TvTheme.MUTED, tfMedium, 0);
         cover.addView(hvSub, lpTopW(MP, WC, u(10)));
@@ -12622,7 +10741,7 @@ public class MainActivity extends Activity {
         if(tvSearchPanel==null){
             tvSearchPanel=new LinearLayout(this);tvSearchPanel.setOrientation(LinearLayout.VERTICAL);tvSearchPanel.setPadding(u(30),u(24),u(30),u(22));
             tvSearchPanel.setBackground(TvTheme.panel(u(18),0xF20E1F35,TvTheme.OUTLINE,U));
-            tvSearchPanel.addView(text("Търсене на още потоци",30,TvTheme.TEXT,Typeface.DEFAULT_BOLD,true));
+            tvSearchPanel.addView(text("Търсене на още потоци",30,TvTheme.TEXT,tfCondBold,true));
             tvSearchPanelSub=text("",20,TvTheme.MUTED,tfMedium,true);tvSearchPanel.addView(tvSearchPanelSub,lpTopW(MP,WC,u(6)));
             ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setIndeterminate(true);
             bar.getIndeterminateDrawable().setColorFilter(TvTheme.BLUE,PorterDuff.Mode.SRC_IN);
@@ -12724,14 +10843,6 @@ public class MainActivity extends Activity {
                 tvSearchSelectors.add(key);tvSearchNextAt=SystemClock.uptimeMillis()+5000;
             }}catch(Exception ignored){}
         });
-    }
-
-    // Има ли смисъл да се търси: текущият сайт има страница, която сочи точно към канала.
-    private boolean tvSearchable() {
-        TvChan c = tvCur;
-        if (c == null) return false;
-        int i = tvSrcNowIdx();
-        return i >= 0 && i < c.srcs.size() && tvCapturable(c.srcs.get(i));
     }
 
     private void tvMoreStart(boolean thenTune) {
@@ -13036,7 +11147,7 @@ public class MainActivity extends Activity {
     // Логата се теглят само докато е отворен екранът „Моята телевизия“, по веднъж за всяко лого,
     // и остават на кутията. Докато се гледа канал, нищо не се тегли и екранът не държи памет.
 
-    private static final int TV_HOME = -1, TV_ALL = -2;
+    private static final int TV_HOME = -1, TV_FAVOURITES = -2;
 
     // ---- таблици: категория и лого по име на канал ----
 
@@ -13081,7 +11192,7 @@ public class MainActivity extends Activity {
         boolean light;             // светла плочка (за тъмни лога)
         StaticLayout lay;          // оформеното име (за плочка без лого)
         TextPaint tp;
-        int layW, layH;            // за какъв размер е оформено
+        float layW, layH;          // за какъв размер е оформено
     }
 
     private TvPic tvPicFor(String name) {
@@ -13339,14 +11450,9 @@ public class MainActivity extends Activity {
 
     // ---- рисуване на плочките (общи за всички; само от главната нишка) ----
 
-    private final android.util.SparseArray<GradientDrawable> tvPlateBgs = new android.util.SparseArray<>();
-    private Paint tvPaintObj;
-    private final RectF tvRf = new RectF();
-
-    private Paint tvPaint() {
-        if (tvPaintObj == null) tvPaintObj = new Paint(Paint.ANTI_ALIAS_FLAG);
-        return tvPaintObj;
-    }
+    private final HashMap<String, TvPic> tvPics = new HashMap<>();
+    private final Paint tvPlatePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final RectF tvPlateBox = new RectF();
 
     private static int tvMix(int a, int b, float t) {
         int r = Math.round(((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t);
@@ -13355,304 +11461,72 @@ public class MainActivity extends Activity {
         return 0xFF000000 | (r << 16) | (g << 8) | bl;
     }
 
-    // kind: 0 тъмна плочка с лого, 1 светла (за тъмни лога), 2 плочка с името (цвят по категория).
-    private GradientDrawable tvPlateBg(int kind, int cat, boolean focus) {
-        int key = (kind * 16 + cat) * 2 + (focus ? 1 : 0);
-        GradientDrawable g = tvPlateBgs.get(key);
-        if (g != null) return g;
-        int a, b, stroke;
-        if (kind == 1) {
-            a = focus ? 0xFFFAFCFF : 0xFFEDF3FC;
-            b = focus ? 0xFFE6EEFA : 0xFFD5E0F3;
-            stroke = 0x8CFFFFFF;
-        } else if (kind == 2) {
-            b = focus ? T_SURF2 : T_SURF;
-            a = tvMix(b, TV_CAT_COLORS[cat], focus ? 0.42f : 0.26f);
-            stroke = 0x248FDBFF;
-        } else {
-            a = focus ? 0xFF2A4380 : 0xFF18244C;
-            b = focus ? T_SURF2 : T_SURF;
-            stroke = 0x248FDBFF;
+    // Плочка с логото на канала, а когато няма лого - с името му. Всички екрани рисуват каналите с нея.
+    // net: позволено ли е теглене от интернет (в менюто - да, докато се гледа - не).
+    private void tvDrawPlate(Canvas cv, RectF box, float radius, String name, View waiter, boolean net) {
+        TvPic pic = tvPics.get(name);
+        if (pic == null) tvPics.put(name, pic = tvPicFor(name));
+        Bitmap logo = pic.path == null ? null : tvLogoGet(pic.path, waiter, net);
+        Paint p = tvPlatePaint;
+        // Тъмна плочка, светла за тъмни лога или с цвета на категорията под името.
+        p.setColor(logo == null ? tvMix(TvTheme.SURFACE_ALT, TV_CAT_COLORS[pic.cat], 0.22f) : pic.light ? 0xFFEFF3F8 : 0xFF1D2834);
+        cv.drawRoundRect(box, radius, radius, p);
+        if (logo == null) {
+            // Докато логото се чака, името е по-бледо.
+            tvDrawName(cv, pic, box, pic.path != null && !tvLogoGone(pic.path, net) ? 0x66F4F6F9 : TvTheme.TEXT);
+            return;
         }
-        g = new GradientDrawable(kind == 2 ? GradientDrawable.Orientation.TL_BR
-                : GradientDrawable.Orientation.TOP_BOTTOM, new int[]{a, b});
-        g.setCornerRadius(u(20));
-        g.setStroke(Math.max(1, Math.round(U * 1.5f)), stroke);
-        tvPlateBgs.put(key, g);
-        return g;
+        float aspect = logo.getWidth() / (float) logo.getHeight();
+        float room = box.width() * (aspect > 4.5f ? 0.86f : 0.74f), tall = box.height() * (aspect < 1.35f ? 0.76f : 0.62f);
+        float scale = Math.min(room / logo.getWidth(), tall / logo.getHeight());
+        float w = logo.getWidth() * scale / 2f, h = logo.getHeight() * scale / 2f;
+        tvPlateBox.set(box.centerX() - w, box.centerY() - h, box.centerX() + w, box.centerY() + h);
+        p.setColor(Color.WHITE);
+        cv.drawBitmap(logo, null, tvPlateBox, p);
     }
 
-    // Плочка: фон, а върху него логото или (когато няма лого) името на канала.
-    // pending: логото се чака - показва се празна тъмна плочка, без име.
-    private void tvDrawPlate(Canvas cv, TvPic pic, Bitmap bmp, boolean pending, int l, int t,
-                             int w, int h, boolean focus, boolean dead, int padX, int padY) {
-        Paint p = tvPaint();
-        int kind = bmp != null ? (pic.light ? 1 : 0) : pending ? 0 : 2;
-        float rad = u(20);
-        if (focus) {
-            float hw = u(8);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(hw);
-            p.setColor(0x2938BDF8);
-            tvRf.set(l - hw / 2f, t - hw / 2f, l + w + hw / 2f, t + h + hw / 2f);
-            cv.drawRoundRect(tvRf, rad + hw / 2f, rad + hw / 2f, p);
-            float rw = u(3);
-            p.setStrokeWidth(rw);
-            p.setColor(T_SKY);
-            tvRf.set(l - rw / 2f, t - rw / 2f, l + w + rw / 2f, t + h + rw / 2f);
-            cv.drawRoundRect(tvRf, rad + rw / 2f, rad + rw / 2f, p);
-        }
-        GradientDrawable g = tvPlateBg(kind, pic.cat, focus);
-        g.setAlpha(dead ? 140 : 255);
-        g.setBounds(l, t, l + w, t + h);
-        g.draw(cv);
-        if (bmp != null) {
-            float bw = bmp.getWidth();
-            float bh = bmp.getHeight();
-            float asp = bw / bh;
-            float aw = w - padX;
-            float ah = h - padY;
-            if (asp < 1.35f) ah = h - Math.round(padY * 0.7f);
-            if (asp > 4.5f) aw = w - Math.round(padX * 0.55f);
-            float s = Math.min(aw / bw, ah / bh);
-            float dw = bw * s;
-            float dh = bh * s;
-            tvRf.set(l + (w - dw) / 2f, t + (h - dh) / 2f, l + (w + dw) / 2f, t + (h + dh) / 2f);
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(Color.WHITE);
-            p.setAlpha(dead ? 140 : 255);
-            p.setFilterBitmap(true);
-            cv.drawBitmap(bmp, null, tvRf, p);
-            p.setAlpha(255);
-        } else if (kind == 2) {
-            tvDrawName(cv, pic, l, t, w, h, dead);
-        }
-    }
-
-    // Името на канала върху плочка без лого: до два реда, шрифтът се смалява, докато се събере.
-    private void tvDrawName(Canvas cv, TvPic pic, int l, int t, int w, int h, boolean dead) {
-        int aw = w - u(28);
-        if (pic.lay == null || pic.layW != aw || pic.layH != h) {
+    // Името на канала върху плочка без лого: до два реда, шрифтът се смалява, докато се събере, без да реже думи.
+    private void tvDrawName(Canvas cv, TvPic pic, RectF box, int color) {
+        float scale = pic.lay == null ? 0 : box.width() / pic.layW, tall = pic.lay == null ? 0 : box.height() / pic.layH;
+        if (scale < 0.95f || scale > 1.05f || tall < 0.95f || tall > 1.05f) {
             if (pic.tp == null) {
                 pic.tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
                 pic.tp.setTypeface(tfCondBold);
             }
-            float size = u(32);
-            float min = u(16);
-            StaticLayout sl;
-            while (true) {
+            int room = Math.max(1, Math.round(box.width() * 0.86f));
+            for (float size = box.height() * 0.34f; ; size *= 0.92f) {
                 pic.tp.setTextSize(size);
-                sl = new StaticLayout(pic.name, pic.tp, aw, Layout.Alignment.ALIGN_CENTER, 1.02f, 0f, false);
-                if ((sl.getLineCount() <= 2 && sl.getHeight() <= h - u(18)) || size <= min) break;
-                size -= u(2);
+                float widest = 0;
+                for (String word : pic.name.split(" ")) widest = Math.max(widest, pic.tp.measureText(word));
+                pic.lay = new StaticLayout(pic.name, pic.tp, room, Layout.Alignment.ALIGN_CENTER, 0.98f, 0f, false);
+                if (widest <= room && pic.lay.getLineCount() <= 2 && pic.lay.getHeight() <= box.height() * 0.84f || size < box.height() * 0.13f) break;
             }
-            pic.lay = sl;
-            pic.layW = aw;
-            pic.layH = h;
+            pic.layW = box.width(); pic.layH = box.height(); scale = 1f;
         }
-        pic.tp.setColor(dead ? 0x8CEEF4FF : T_TEXT);
+        pic.tp.setColor(color);
         cv.save();
-        cv.translate(l + (w - aw) / 2f, t + (h - pic.lay.getHeight()) / 2f);
+        cv.translate(box.centerX(), box.centerY());
+        cv.scale(scale, scale);
+        cv.translate(-pic.lay.getWidth() / 2f, -pic.lay.getHeight() / 2f);
         pic.lay.draw(cv);
         cv.restore();
     }
 
-    // Само плочката (за голямата карта и за лентата върху картината).
+    // Само плочката (за лентата върху картината).
     private class TvPlate extends View {
-        boolean showNameWhileLoading;
-        private TvPic pic;
-        private final int padX, padY;
-        private final boolean net;
-
-        TvPlate(Context ctx, float padXU, float padYU, boolean net) {
-            super(ctx);
-            this.padX = u(padXU);
-            this.padY = u(padYU);
-            this.net = net;
-        }
-
-        void setChan(String name) {
-            pic = tvPicFor(name);
-            invalidate();
-        }
-
+        private final RectF box = new RectF();
+        private String name = "";
+        TvPlate(Context ctx) { super(ctx); }
+        void setChan(String value) { if (!value.equals(name)) { name = value; invalidate(); } }
         @Override
         protected void onDraw(Canvas cv) {
-            if (pic == null) return;
-            Bitmap bmp = null;
-            boolean pending = false;
-            if (pic.path != null) {
-                bmp = tvLogoGet(pic.path, this, net);
-                pending = bmp == null && !tvLogoGone(pic.path, net);
-            }
-            tvDrawPlate(cv, pic, bmp, pending && !showNameWhileLoading, 0, 0, getWidth(), getHeight(), false, false, padX, padY);
+            if (name.isEmpty()) return;
+            box.set(0, 0, getWidth(), getHeight());
+            tvDrawPlate(cv, box, 10 * U, name, this, !tvMode);
         }
     }
 
-    // Канал в мрежата и в редовете: плочка с логото и отдолу номер и име. Всичко се рисува в един view.
-    private class TvCard extends View {
-        final TvChan chan;
-        final TvPic pic;
-        final boolean dead;
-        boolean edge;   // първа в реда: ◀ води към лентата с категории
-        final int wPx, plateH, hPx, padX, padY;
-        private final String capNum;
-        private final String capName;
-        private final float capNumW, badgeW;
-
-        TvCard(Context ctx, TvChan c, TvPic pic, int num, float wU, float plateU) {
-            super(ctx);
-            this.chan = c;
-            this.pic = pic;
-            this.dead = tvDead(c);
-            this.wPx = u(wU);
-            this.plateH = u(plateU);
-            this.hPx = plateH + u(42);
-            this.padX = u(44);
-            this.padY = u(40);
-            this.capNum = String.valueOf(num);
-            Paint p = tvPaint();
-            p.setTypeface(tfCondBold);
-            p.setTextSize(u(22));
-            this.capNumW = p.measureText(capNum);
-            p.setTypeface(tfMedium);
-            p.setTextSize(u(17));
-            this.capName = TextUtils.ellipsize(c.name, new TextPaint(p),
-                    wPx - u(8) - capNumW - u(10), TextUtils.TruncateAt.END).toString();
-            p.setTextSize(u(14));
-            this.badgeW = dead ? p.measureText("не работи") + u(20) : 0f;
-            setFocusable(true);
-            setClickable(true);
-            setLongClickable(true);
-            setTag("ch:" + c.id);
-            final int ww = wPx;
-            final int ph = plateH;
-            setOutlineProvider(new ViewOutlineProvider() {
-                @Override
-                public void getOutline(View v, Outline o) {
-                    o.setRoundRect(0, 0, ww, ph, u(20));
-                }
-            });
-        }
-
-        @Override
-        protected void onMeasure(int wms, int hms) {
-            setMeasuredDimension(wPx, hPx);
-        }
-
-        @Override
-        protected void onDraw(Canvas cv) {
-            Bitmap bmp = null;
-            boolean pending = false;
-            if (pic.path != null) {
-                bmp = tvLogoGet(pic.path, this, true);
-                pending = bmp == null && !tvLogoGone(pic.path, true);
-            }
-            boolean f = isFocused();
-            tvDrawPlate(cv, pic, bmp, pending, 0, 0, wPx, plateH, f, dead, padX, padY);
-            Paint p = tvPaint();
-            p.setStyle(Paint.Style.FILL);
-            p.setTypeface(tfCondBold);
-            p.setTextSize(u(22));
-            p.setColor(dead ? T_TEXT3 : T_SKY2);
-            float base = plateH + u(11) + u(19);
-            cv.drawText(capNum, u(4), base, p);
-            p.setTypeface(tfMedium);
-            p.setTextSize(u(17));
-            p.setColor(f ? T_TEXT : dead ? T_TEXT3 : T_TEXT2);
-            cv.drawText(capName, u(4) + capNumW + u(10), base, p);
-            if (dead) {
-                float bh = u(24);
-                tvRf.set(u(8), u(8), u(8) + badgeW, u(8) + bh);
-                p.setStyle(Paint.Style.FILL);
-                p.setColor(0xE03C101C);
-                cv.drawRoundRect(tvRf, bh / 2f, bh / 2f, p);
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(Math.max(1, u(1)));
-                p.setColor(0x80FDA4AF);
-                cv.drawRoundRect(tvRf, bh / 2f, bh / 2f, p);
-                p.setStyle(Paint.Style.FILL);
-                p.setTypeface(tfMedium);
-                p.setTextSize(u(14));
-                p.setColor(0xFFFDA4AF);
-                p.setTextAlign(Paint.Align.CENTER);
-                cv.drawText("не работи", u(8) + badgeW / 2f, u(8) + bh / 2f + u(5), p);
-                p.setTextAlign(Paint.Align.LEFT);
-            }
-        }
-    }
-
-    // Елемент от лентата с категории вляво: икона или цветна точка, име и брой.
-    private class TvRailItem extends FrameLayout {
-        final int sel;
-        private final TextView nm;
-        private final TextView cn;
-        private final View bar;
-
-        TvRailItem(Context ctx, int sel, String label, int icon, int count, int color) {
-            super(ctx);
-            this.sel = sel;
-            setFocusable(true);
-            setClickable(true);
-            GradientDrawable fo = new GradientDrawable();
-            fo.setColor(T_SURF2);
-            fo.setCornerRadius(u(16));
-            fo.setStroke(u(2), TvTheme.FOCUS);
-            GradientDrawable on = new GradientDrawable();
-            on.setColor(T_SURF2);
-            on.setCornerRadius(u(16));
-            StateListDrawable bg = new StateListDrawable();
-            bg.addState(new int[]{android.R.attr.state_focused}, fo);
-            bg.addState(new int[]{android.R.attr.state_selected}, on);
-            bg.addState(new int[]{}, new ColorDrawable(0));
-            setBackground(bg);
-
-            LinearLayout row = new LinearLayout(ctx);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(u(16), 0, u(18), 0);
-            FrameLayout ic = new FrameLayout(ctx);
-            if (icon >= 0) {
-                ic.addView(new IconView(ctx, icon, T_SKY2),
-                        new FrameLayout.LayoutParams(u(22), u(22), Gravity.CENTER));
-            } else {
-                View dot = new View(ctx);
-                GradientDrawable dg = new GradientDrawable();
-                dg.setColor(TvTheme.MUTED);
-                dg.setCornerRadius(u(4));
-                dot.setBackground(dg);
-                ic.addView(dot, new FrameLayout.LayoutParams(u(12), u(12), Gravity.CENTER));
-            }
-            LinearLayout.LayoutParams ilp = lp(u(22), u(22));
-            ilp.rightMargin = u(12);
-            row.addView(ic, ilp);
-            nm = text(label, 18, T_TEXT2, tfCondBold, true);
-            row.addView(nm, new LinearLayout.LayoutParams(0, WC, 1f));
-            if (count > 0) {
-                cn = text(String.valueOf(count), 17, T_TEXT3, tfMedium, true);
-                row.addView(cn, lp(WC, WC));
-            } else {
-                cn = null;
-            }
-            addView(row, new FrameLayout.LayoutParams(MP, MP));
-            bar = new View(ctx);
-            GradientDrawable bgd = new GradientDrawable();
-            bgd.setColor(TvTheme.FOCUS);
-            bgd.setCornerRadius(u(3));
-            bar.setBackground(bgd);
-            bar.setVisibility(View.INVISIBLE);
-            addView(bar, new FrameLayout.LayoutParams(u(5), u(34), Gravity.START | Gravity.CENTER_VERTICAL));
-        }
-
-        void mark(boolean on) {
-            setSelected(on);
-            nm.setTextColor(on ? T_TEXT : T_TEXT2);
-            if (cn != null) cn.setTextColor(on ? T_TEXT2 : T_TEXT3);
-            bar.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
-        }
-    }
-
-    // ---- таблици за новия вид (направени автоматично от gen_tables.py) ----
+    // ---- таблици: лога и категории по име на канал ----
     private static final String TV_LOGO_SHA = "d32e347bb7c4c640dceec23957802ad9182f58a6";
     private static final String[] TV_CAT_NAMES = {"Български", "Новини", "Спорт", "Филми и сериали", "Документални", "Детски", "Музика", "Чужди", "Други"};
     private static final int[] TV_CAT_COLORS = {0xFF4C8DFF, 0xFFF87171, 0xFF34D399, 0xFFA78BFA, 0xFFFBBF24, 0xFFFB923C, 0xFFF472B6, 0xFF94A3B8, 0xFF2DD4BF};
@@ -13812,51 +11686,6 @@ public class MainActivity extends Activity {
         + "Carousel=countries/bulgaria/karusel-bg.png\n"
         ;
     // ---- плочките в менюто ----
-
-    // Нарисувана картинка (без файлове): прожектор, голям "play", филмова лента
-    // и червена лента "В РАЗРАБОТКА" в ъгъла. Картината е в средата: текстът е вдясно.
-    // Ред "Мои раздели" в менюто: надпис вляво и две широки плочки - филми и телевизия.
-    private View makeCatalogLane() {
-        LinearLayout lane = new LinearLayout(this);
-        lane.setOrientation(LinearLayout.HORIZONTAL);
-        lane.setClipChildren(false);
-
-        LinearLayout lab = new LinearLayout(this);
-        lab.setOrientation(LinearLayout.HORIZONTAL);
-        lab.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams ilp = lp(u(56), u(56));
-        ilp.rightMargin = u(14);
-        lab.addView(iconCircle(IC_GRID, 0xFF16284F, TvTheme.TEXT, 56), ilp);
-        LinearLayout nt = new LinearLayout(this);
-        nt.setOrientation(LinearLayout.VERTICAL);
-        nt.addView(text("Мои раздели", 27, Color.WHITE, tfCondBold, true));
-        nt.addView(text("в разработка", 15, C_MUTED, tfMedium, true));
-        lab.addView(nt);
-        lane.addView(lab, lp(u(220), u(112)));
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setClipChildren(false);
-
-        tvLoad();
-        FrameLayout tv = sectionTile(new TvArt(this, tfCondBold), "Моята телевизия",
-                tvTileSubText(), new int[]{0xFF2B5FE8, 0xFF1A2F7A, 0xFF0B1230},
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        tvShowPanel();
-                    }
-                });
-        tvTile = tv;
-        tvTileSub = sectionSub;
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, u(112), 2f);
-        tlp.leftMargin = u(16);
-        row.addView(tv, tlp);
-
-        row.addView(new View(this), new LinearLayout.LayoutParams(0, u(112), 2f));
-        lane.addView(row, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        return lane;
-    }
 
     // Малък кръг, който служи за курсор.
     private static class CursorView extends View {

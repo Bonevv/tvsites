@@ -172,7 +172,7 @@ final class MovieSources {
         } catch(Exception ex) { return false; }
     }
     static MovieCatalog.Entry detail(MovieCatalog.Entry old,Document doc) {
-        MovieCatalog.Entry e=MovieStore.decodeEntry(MovieStore.encodeEntry(old));
+        MovieCatalog.Entry e=old.copy(true);
         Element main=doc.selectFirst("article.pmovie,article.detail-page,#mv-info"); if(main==null)main=doc.selectFirst("main"); if(main==null) main=doc.body();
         String title=text(main,".movie__bg-title");if(title.isEmpty())title=text(main,"h1,h3[itemprop=name]");
         Element heading=main.selectFirst("h1");if(heading!=null && heading.selectFirst(".pmovie__original-title")!=null && !heading.ownText().trim().isEmpty())title=heading.ownText().trim();

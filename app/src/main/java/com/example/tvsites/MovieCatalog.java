@@ -17,8 +17,25 @@ final class MovieCatalog {
         boolean bgAudio, bgSubs, detailed, series;
         long added;
         final Set<String> genres = new LinkedHashSet<>();
+        private Set<String> names;
+        private String namesOf;
         String language() { return bgAudio ? "БГ аудио" : bgSubs ? "БГ субтитри" : "Езикът не е указан"; }
         boolean accepts(int language) { return language == ALL || (language == BG_AUDIO ? bgAudio : bgSubs); }
+        /** The normalized titles; they are asked for many times while thousands of records are merged. */
+        Set<String> names() {
+            String of = title + "\n" + original; Set<String> known = names;
+            if (known == null || !of.equals(namesOf)) { known = titles(this); names = known; namesOf = of; }
+            return known;
+        }
+        /** The same record again, so that a change does not reach a list that is on the screen. */
+        Entry copy(boolean withEpisodes) {
+            Entry e = new Entry();
+            e.provider = provider; e.page = page; e.title = title; e.original = original; e.poster = poster; e.description = description;
+            e.imdb = imdb; e.tmdb = tmdb; e.embed = embed; e.year = year; e.bgAudio = bgAudio; e.bgSubs = bgSubs; e.detailed = detailed; e.series = series; e.added = added;
+            e.genres.addAll(genres);
+            if (withEpisodes) { e.episodes.addAll(episodes); e.seasons.addAll(seasons); e.episodeSchema = episodeSchema; e.episodesUpdated = episodesUpdated; }
+            return e;
+        }
     }
     static final class Episode {
         final String name,page,embed;
@@ -41,6 +58,8 @@ final class MovieCatalog {
         long added() { long v = 0; for (Entry e : sources) v = Math.max(v, e.added); return v; }
         String poster() { for (Entry e : sources) if (!e.poster.isEmpty()) return e.poster; return ""; }
         String description() { for (Entry e : sources) if (!e.description.isEmpty()) return e.description; return ""; }
+        String original() { for (Entry e : sources) if (!e.original.isEmpty() && !e.original.equalsIgnoreCase(title())) return e.original; return ""; }
+        Set<String> genres() { Set<String> all = new LinkedHashSet<>(); for (Entry e : sources) all.addAll(e.genres); return all; }
         String languages() {
             boolean audio = false, subs = false;
             for (Entry e : sources) { audio |= e.bgAudio; subs |= e.bgSubs; }
@@ -70,8 +89,7 @@ final class MovieCatalog {
         if (!a.imdb.isEmpty() && !b.imdb.isEmpty()) return a.imdb.equals(b.imdb);
         if (!a.tmdb.isEmpty() && !b.tmdb.isEmpty()) return a.tmdb.equals(b.tmdb);
         if (a.year == 0 || a.year != b.year) return false;
-        Set<String> names = titles(a); names.retainAll(titles(b));
-        return !names.isEmpty();
+        return !Collections.disjoint(a.names(), b.names());
     }
     static List<Movie> merge(Collection<Entry> records) {
         List<Movie> out = new ArrayList<>();
@@ -111,7 +129,7 @@ final class MovieCatalog {
         List<String> keys=new ArrayList<>();keys.add("page:"+e.page);
         if(!e.imdb.isEmpty())keys.add("imdb:"+e.imdb);
         if(!e.tmdb.isEmpty())keys.add("tmdb:"+e.tmdb);
-        if(e.year>0)for(String title:titles(e))keys.add("title:"+e.year+":"+title);
+        if(e.year>0)for(String title:e.names())keys.add("title:"+e.year+":"+title);
         return keys;
     }
     static List<Movie> filter(List<Movie> movies, String query, int language, String genre, int year, int sort) {
@@ -124,10 +142,10 @@ final class MovieCatalog {
             for (Entry e : movie.sources) {
                 languageMatch |= e.accepts(language);
                 genreMatch |= e.genres.contains(genre);
-                hay.append(' ').append(e.title).append(' ').append(e.original).append(' ').append(e.description);
+                if (!q.isEmpty()) hay.append(' ').append(e.title).append(' ').append(e.original).append(' ').append(e.description);
             }
             if (!languageMatch || !genreMatch) continue;
-            String text = normalize(hay.toString()); boolean matches = true;
+            String text = q.isEmpty() ? "" : normalize(hay.toString()); boolean matches = true;
             for (String word : q.split(" ")) if (!text.contains(word)) { matches = false; break; }
             if (matches) out.add(movie);
         }

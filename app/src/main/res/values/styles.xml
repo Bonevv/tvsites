@@ -2,14 +2,14 @@
 <resources>
     <!-- Native popups and text inputs use the same palette as the Java screen components. -->
     <style name="AppTheme" parent="android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
-        <item name="android:fontFamily">sans-serif</item>
-        <item name="android:colorAccent">#4589FF</item>
-        <item name="android:colorBackground">#0D1119</item>
-        <item name="android:windowBackground">#0D1119</item>
-        <item name="android:colorButtonNormal">#171E2A</item>
-        <item name="android:colorControlNormal">#A6B2C5</item>
-        <item name="android:colorControlHighlight">#404589FF</item>
-        <item name="android:textColorPrimary">#F5F7FB</item>
-        <item name="android:textColorSecondary">#A6B2C5</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:colorAccent">#41B9FF</item>
+        <item name="android:colorBackground">#0A0E13</item>
+        <item name="android:windowBackground">#0A0E13</item>
+        <item name="android:colorButtonNormal">#1A232D</item>
+        <item name="android:colorControlNormal">#A5B1BF</item>
+        <item name="android:colorControlHighlight">#4041B9FF</item>
+        <item name="android:textColorPrimary">#F4F6F9</item>
+        <item name="android:textColorSecondary">#A5B1BF</item>
     </style>
 </resources>
