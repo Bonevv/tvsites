@@ -702,13 +702,30 @@ public class MainActivity extends Activity {
                     @Override
                     public void run() {
                         if (!isFinishing()) {
-                            showInfo("Диагностика",
-                                    "Последни събития (най-новите са най-долу).\n\n" + txt);
+                            showInfo("Диагностика", deviceLine() + "\n" + browserLine() + "\n\nПоследни събития (най-новите са най-долу).\n\n" + txt);
                         }
                     }
                 });
             }
         });
+    }
+
+    private int webVersion = -1;
+
+    // Версията на вградения браузър: от нея зависи дали плеърите на сайтовете тръгват.
+    private int browserVersion() {
+        if (webVersion < 0) try {
+            webVersion = TvTrouble.version(WebSettings.getDefaultUserAgent(this));
+        } catch (RuntimeException e) {
+            webVersion = 0;
+        }
+        return webVersion;
+    }
+
+    private String browserLine() {
+        int version = browserVersion();
+        return "Вграден браузър: " + (version == 0 ? "непознат" : "версия " + version)
+                + (version > 0 && version < TvTrouble.OLD_BROWSER ? " (стар: обнови „Android System WebView“ от Google Play)" : "");
     }
 
     private long lastTrimLog;
@@ -912,9 +929,9 @@ public class MainActivity extends Activity {
 
     private String journalSummary(ArrayList<String[]> rows) {
         long from = System.currentTimeMillis() - 7L * 24 * 3600 * 1000;
-        int b = 0, d = 0, f = 0, n = 0, t = 0, p = 0, pv = 0, v = 0, used = 0;
+        int b = 0, d = 0, f = 0, n = 0, t = 0, p = 0, pv = 0, v = 0, w = 0, used = 0;
         int rOk = 0, rNo = 0, rWin = 0;
-        long bSum = 0, bMax = 0, tMax = 0, pMax = 0, pvMax = 0, vMax = 0;
+        long bSum = 0, bMax = 0, tMax = 0, pMax = 0, pvMax = 0, vMax = 0, wSum = 0;
         HashMap<String, Integer> sites = new HashMap<>();
         int[] hours = new int[24];
         java.util.Calendar cal = java.util.Calendar.getInstance();
@@ -942,6 +959,9 @@ public class MainActivity extends Activity {
                 sites.put(site, old == null ? 1 : old + 1);
                 cal.setTimeInMillis(when);
                 hours[cal.get(java.util.Calendar.HOUR_OF_DAY)]++;
+            } else if (type.equals("W")) {
+                w++;
+                wSum += ms;
             } else if (type.equals("F")) {
                 f++;
             } else if (type.equals("N")) {
@@ -970,6 +990,7 @@ public class MainActivity extends Activity {
         s.append("Последните 7 дни\n");
         s.append("Спирания, които се оправиха сами: ").append(b);
         if (b > 0) s.append(" (общо ").append(journalDur(bSum)).append(", най-дългото ").append(journalDur(bMax)).append(')');
+        if (w > 0) s.append("\nПрекъсвания от сайта, изчакани без ново търсене: ").append(w).append(" (общо ").append(journalDur(wSum)).append(')');
         s.append("\nКартината заседна и се смени потокът: ").append(d);
         if (rOk + rNo > 0) {
             s.append("\nСкок към живия край при заседване: тръгна ").append(rOk).append(", не тръгна ").append(rNo);
@@ -1035,7 +1056,7 @@ public class MainActivity extends Activity {
             String type = r[1];
             String label = type.equals("B") ? "спря" : type.equals("D") ? "смяна" : type.equals("F") ? "не тръгна"
                     : type.equals("N") ? "нов поток" : type.equals("T") ? "бавен старт" : type.equals("P") ? "програма"
-                    : type.equals("V") ? "запис" : type.equals("R") ? "скок" : type;
+                    : type.equals("V") ? "запис" : type.equals("R") ? "скок" : type.equals("W") ? "изчакване" : type;
             s.append(fmt.format(new java.util.Date(when))).append("  ").append(label);
             if (!r[2].equals("0")) {
                 try {
@@ -2055,7 +2076,7 @@ public class MainActivity extends Activity {
         int[] icons = {IC_HOME, IC_TV, IC_CLOCK, IC_FILM, IC_RADIO, IC_GRID, IC_SLIDERS};
         View first = null;
         LinearLayout row = null;
-        boolean site = web != null && !tvCapturing;
+        boolean site = web != null && !tvCapturing && !tvSite;
         for (int i = 0; i < ids.length + (site ? 1 : 0); i++) {
             if (i % 4 == 0) { row = TvTheme.buttons(this); card.addView(row, lpTopW(MP, u(92), u(i == 0 ? 24 : 14))); }
             final int section = i < ids.length ? ids[i] : -1;
@@ -3204,6 +3225,7 @@ public class MainActivity extends Activity {
         String url = site[1];
         String mode = site.length > 2 ? site[2] : "";
         allowedHost = Uri.parse(url).getHost();
+        siteRaw = rawHost(allowedHost);
         siteReturn = null;
         cursorTemp = false;
         scrollMode = false;
@@ -3293,12 +3315,14 @@ public class MainActivity extends Activity {
                     }
                 }
                 // Празен отговор за блокираните домейни (скриптове, рамки, картинки).
-                if (isBlocked(host)) {
+                if ((tvRawPage || siteRaw) && host != null ? inSet(userBlocked, host) : isBlocked(host)) {
                     reqBlocked.incrementAndGet();
                     return new WebResourceResponse("text/plain", "utf-8",
                             new java.io.ByteArrayInputStream(new byte[0]));
                 }
                 maybeRecordMedia(r);
+                TvSitePlayer page = tvSitePlayer;
+                if (page != null) page.requested(r.getUrl().toString(), SystemClock.uptimeMillis());
                 // Discovery only needs the addresses. A player in a cross-origin frame
                 // must not decode media behind the native player.
                 if (v == tvSearchWeb && tvSearchMedia(r)) {
@@ -3334,7 +3358,7 @@ public class MainActivity extends Activity {
             public void onPageStarted(WebView v, String u, Bitmap favicon) {
                 if(v!=web)return;
                 if (u != null && u.startsWith("http")) {
-                    if (!tvCapturing && !movieOriginal) cacheCheckOnZap();
+                    if (!tvCapturing && !tvSite && !movieOriginal) cacheCheckOnZap();
                     pageUrl = u;
                     // Нова страница: старите видео адреси вече не важат.
                     synchronized (mediaPlaylists) {
@@ -3365,6 +3389,7 @@ public class MainActivity extends Activity {
                     clearHistoryPending = false;
                 }
                 if (u != null && u.startsWith("http")) hideSplash();
+                if (tvSite && tvSitePlayer != null) tvSitePlayer.show(); // презаредена страница: пак на цял екран
                 if (tvCapturing && u != null && u.startsWith("http")) tvPageFinished(true);
             }
 
@@ -3373,10 +3398,11 @@ public class MainActivity extends Activity {
             public void onReceivedHttpError(WebView v, WebResourceRequest r,
                                             WebResourceResponse resp) {
                 if(v!=web)return;
+                if (r != null && resp != null && tvSitePlayer != null) tvSitePlayer.refused(r.getUrl().toString(), resp.getStatusCode(), "", SystemClock.uptimeMillis());
                 if (r == null || resp == null || !r.isForMainFrame()) return;
                 if(resp.getStatusCode()>=400 && movieOriginal && movieSitePlayer!=null){movieSitePlayer.failed();return;}
                 if (resp.getStatusCode() >= 400 && tvCapturing) {
-                    tvCaptureError("код " + resp.getStatusCode());
+                    tvCaptureError("код " + resp.getStatusCode(), resp.getStatusCode());
                     return;
                 }
             }
@@ -3384,17 +3410,19 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError err) {
                 if(v!=web)return;
-                if (r == null || !r.isForMainFrame()) return;
+                String desc = err == null ? "" : String.valueOf(err.getDescription());
+                if (r == null || desc.contains("ERR_ABORTED")) return;
+                if (tvSitePlayer != null) tvSitePlayer.refused(r.getUrl().toString(), 0, desc, SystemClock.uptimeMillis());
+                if (!r.isForMainFrame()) return;
                 String u = r.getUrl().toString();
                 if (!u.startsWith("http")) return;
-                String desc = err == null ? "" : String.valueOf(err.getDescription());
-                if (desc.contains("ERR_ABORTED")) return;
                 logEvent("Грешка при зареждане: " + r.getUrl().getHost() + " " + desc);
                 if(movieOriginal && movieSitePlayer!=null){movieSitePlayer.failed();return;}
                 if (tvCapturing) {
-                    tvCaptureError(desc);
+                    tvCaptureError(desc, 0);
                     return;
                 }
+                if (tvSite) return; // tvSiteRun минава на друг сайт, ако картината не се върне
                 showErrorPage(v, u, desc);
             }
 
@@ -3414,11 +3442,20 @@ public class MainActivity extends Activity {
         });
 
         chromeClient = new WebChromeClient() {
-            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage message){return movieOriginal && movieSitePlayer!=null && movieSitePlayer.console(message.message());}
+            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage message){
+                if (tvSitePlayer != null) {
+                    if (tvSitePlayer.console(message.message(), SystemClock.uptimeMillis())) return true;
+                    if (message.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR && nz(message.message()).contains("SyntaxError")) {
+                        TvTrouble.Site site = tvSiteNow();
+                        if (site != null) site.script = true;
+                    }
+                }
+                return movieOriginal && movieSitePlayer!=null && movieSitePlayer.console(message.message());
+            }
             @Override
             public void onShowCustomView(View view, CustomViewCallback cb) {
-                if (tvCapturing) {
-                    // Скритото търсене на поток: цял екран не се позволява.
+                if (tvCapturing || tvSite) {
+                    // Страницата на канал: скрита е или вече е на цял екран под лентата на приложението.
                     cb.onCustomViewHidden();
                     return;
                 }
@@ -3480,7 +3517,11 @@ public class MainActivity extends Activity {
         if(movieOriginal){movieNextSource();return;}
         if (tvCapturing) {
             // Скритата страница за търсене на поток е спряна: пробва се следващата стъпка.
-            tvCaptureError("страницата е спряна от системата");
+            tvCaptureError("страницата е спряна от системата", 0);
+            return;
+        }
+        if (tvSite) {
+            tvDropped("страницата е спряна от системата");
             return;
         }
         root.removeCallbacks(cacheWatch);
@@ -3511,13 +3552,36 @@ public class MainActivity extends Activity {
         websiteToolbar.setClipChildren(false);websiteToolbar.setClipToPadding(false);
         TextView address=text(curSiteName+"   ·   "+(allowedHost==null?"":stripWww(allowedHost)),20,TvTheme.MUTED,tfMedium,true);
         address.setGravity(Gravity.CENTER_VERTICAL);address.setFocusable(true);address.setClickable(true);address.setPadding(u(20),0,u(20),0);address.setBackground(TvTheme.control(U,false));address.setOnClickListener(v->askAddress());
-        View[] items={tvDashboardPill(IC_GRID,"Сайтове",()->showSection(SECTION_SITES)),tvDashboardPill(IC_REFRESH,"Презареди",()->{if(web!=null)web.reload();}),address,
+        View[] items={tvDashboardPill(IC_GRID,"Сайтове",()->showSection(SECTION_SITES)),tvDashboardPill(IC_REFRESH,"Презареди",()->{if(web!=null)web.reload();}),
+                tvDashboardPill(IC_SHIELD,siteRaw?"Филтър: спрян":"Филтър",()->toggleSiteFilter()),address,
                 tvDashboardPill(IC_CURSOR,"Курсор",()->toggleCursor()),tvDashboardPill(IC_SLIDERS,"Опции",()->showLog()),tvDashboardPill(IC_BARS,"Меню",()->showSectionMenu())};
         for(int i=0;i<items.length;i++){LinearLayout.LayoutParams il=items[i]==address?new LinearLayout.LayoutParams(0,u(50),1f):lp(WC,u(50));if(i>0)il.leftMargin=u(12);websiteToolbar.addView(items[i],il);}
         root.addView(websiteToolbar,new FrameLayout.LayoutParams(MP,u(86),Gravity.TOP));FrameLayout.LayoutParams page=(FrameLayout.LayoutParams)web.getLayoutParams();page.topMargin=u(86);web.setLayoutParams(page);
     }
 
+    private volatile boolean siteRaw; // отвореният сайт е без филтъра за реклами
+
+    private boolean rawHost(String host) {
+        return host != null && prefs.getStringSet("rawHosts", Collections.<String>emptySet()).contains(stripWww(host));
+    }
+
+    // Плеърът на някои сайтове чака рекламите си и с филтъра остава на точки. Без него страницата е както на компютъра.
+    private void toggleSiteFilter() {
+        if (web == null || allowedHost == null) return;
+        siteRaw = !siteRaw;
+        HashSet<String> raw = new HashSet<>(prefs.getStringSet("rawHosts", Collections.<String>emptySet()));
+        if (siteRaw) raw.add(stripWww(allowedHost));
+        else raw.remove(stripWww(allowedHost));
+        prefs.edit().putStringSet("rawHosts", raw).apply();
+        logEvent("Филтърът за реклами е " + (siteRaw ? "спрян" : "пуснат") + " за " + allowedHost);
+        Toast.makeText(this, siteRaw ? "Сайтът се отваря с рекламите си, както на компютъра." : "Рекламите на сайта пак се спират.", Toast.LENGTH_LONG).show();
+        web.reload();
+        showWebsiteToolbar();
+        websiteToolbar.getChildAt(2).requestFocus();
+    }
+
     private void destroyWeb() {
+        siteRaw = false;
         WebView previous=web;web=null;
         if(websiteToolbar!=null){root.removeView(websiteToolbar);websiteToolbar=null;}
         if(previous==null)return;
@@ -5281,7 +5345,12 @@ public class MainActivity extends Activity {
         if(cover!=null)return super.dispatchKeyEvent(e);
 
         // Моята телевизия: стрелките сменят канала, OK отваря списъка.
-        if (tvMode) {
+        if (tvPointer) {
+            if (code == KeyEvent.KEYCODE_BACK) {
+                if (!down) tvPointer(false);
+                return true;
+            }
+        } else if (tvMode) {
             if (code == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
             return tvKey(e);
         }
@@ -5653,7 +5722,10 @@ public class MainActivity extends Activity {
     private static final int T_TEXT3 = TvTheme.MUTED;
     private static final int T_SKY2 = TvTheme.BLUE_LIGHT;
     private static final int T_INK = Color.WHITE;
-    private static final int TV_DIRECT = 0, TV_CAPTURE = 1;
+    // Стъпки при пускане: запазен поток, търсене в страницата, плеърът на самия сайт.
+    private static final int TV_DIRECT = 0, TV_CAPTURE = 1, TV_PAGE = 2;
+    private static final int TV_OWN = -2, TV_HUNT = -3; // избрано вместо поток: плеърът на сайта, ново търсене
+    private static final long TV_OWN_MS = 14L * 24 * 3600 * 1000; // толкова се помни, че сайтът върви само в своя плеър
 
     // Един източник на канала: от кой сайт е, на коя страница е гледан и кой поток е записан.
     private static class TvSrc {
@@ -5663,6 +5735,7 @@ public class MainActivity extends Activity {
         long failAt; // кога последно основният поток е вдигнал неуспех (сайтът с пресен неуспех се пробва последен)
         int bad;     // колко проверки поред източникът не е отговорил
         long chk;    // кога е броена последната грешка/успех от проверка
+        int own;     // кой плеър е избран: 0 = приложението решава, 1 = плеърът на сайта, 2 = нашият
         // Резервни потоци на същия сайт: {адрес, Referer, Origin, User-Agent, неуспехи поред}.
         final ArrayList<String[]> alts = new ArrayList<>();
     }
@@ -5717,6 +5790,7 @@ public class MainActivity extends Activity {
                         x.failAt = so.optLong("l");
                         x.bad = so.optInt("b");
                         x.chk = so.optLong("c");
+                        x.own = so.optInt("w");
                         JSONArray xa = so.optJSONArray("x");
                         if (xa != null) {
                             for (int k = 0; k < xa.length() && k < TV_MAX_ALTS; k++) {
@@ -5760,6 +5834,7 @@ public class MainActivity extends Activity {
                     if (x.failAt > 0) so.put("l", x.failAt);
                     if (x.bad > 0) so.put("b", x.bad);
                     if (x.chk > 0) so.put("c", x.chk);
+                    if (x.own > 0) so.put("w", x.own);
                     if (!x.alts.isEmpty()) {
                         JSONArray xa = new JSONArray();
                         for (String[] al : x.alts) {
@@ -6694,6 +6769,10 @@ public class MainActivity extends Activity {
     // Записва източника в канала. Същото име = същият канал; същият сайт = заменя стария източник.
     // Избор на качество за родния плеър: оригинал или най-много 720p, 576p, 480p.
     private void tvQualityDialog() {
+        if (tvSite) {
+            tvShowBanner(3500, "Качеството се избира от плеъра на сайта");
+            return;
+        }
         LinearLayout card = tvCard("Качество на видеото",
                 "По-ниското качество е по-леко за кутията. Важи за всички канали и филми.");
         LinearLayout list = new LinearLayout(this);
@@ -7096,7 +7175,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean tvStreamActive(TvChan c, int i, int k) {
-        return tvMode && tvPlaying && tvCur == c && tvSrcNowIdx() == i && tvStreamNowIdx() == k + 1;
+        return tvMode && tvPlaying && !tvSite && tvCur == c && tvSrcNowIdx() == i && tvStreamNowIdx() == k + 1;
     }
 
     // Подробности за един поток (задържане на OK): точният източник и действията за него.
@@ -7196,7 +7275,9 @@ public class MainActivity extends Activity {
     private int tvBufGen;               // номер на текущото буфериране
     private int tvSeekGen;              // за кое буфериране е насрочен скокът
     private boolean tvSeekTried;        // скокът е правен в този опит (най-много веднъж)
-    private boolean tvBlwTried;         // „изостанал от живия край“ е лекуван в този опит (най-много веднъж)
+    private final TvPatience tvPatience = new TvPatience(); // колко още се чака същият поток
+    private int tvRetryGen;             // за кой опит с плеъра е насрочено повторното пускане
+    private String tvRetryWhy = "";     // защо се чака (за дневника)
     private long tvSeekAt;              // кога е направен скокът (0 = няма скок, който чака резултат)
     private long tvSeekPos;             // позицията, от която се мери дали картината върви след скока
 
@@ -7206,9 +7287,25 @@ public class MainActivity extends Activity {
     private final HashMap<Integer, Integer> tvCapMap = new HashMap<>();
     private static final int TV_CAP_MAX = 2;               // търсения по страницата на сайт за едно гледане
     private static final int TV_MAX_RESTARTS = 8;          // най-много рестарти за едно гледане
+    private final HashMap<Integer, Integer> tvPageMap = new HashMap<>();  // отваряния на плеъра на сайта за едно гледане
+    private final HashMap<String, Integer> tvCuts = new HashMap<>();      // спирания по страница за едно гледане
+    private final HashSet<String> tvSessOwn = new HashSet<>();            // страници, които в това гледане вървят в своя плеър
+    private final TvTrouble tvTrouble = new TvTrouble();                  // защо сайтовете не тръгват
+    private volatile TvSitePlayer tvSitePlayer;            // помощникът в страницата на канала
+    private boolean tvPageOnly;                            // стъпката чака само плеъра на сайта
+    private volatile boolean tvRawPage;                    // страницата е без филтъра за реклами, както на компютъра
+    private long tvPageAt;                                 // кога е отворена
+    private boolean tvPointer;                             // курсор върху плеъра на сайта
+    private boolean tvSite;                                // картината е в плеъра на сайта
+    private boolean tvSitePaused;
+    private long tvSiteOkAt, tvPagePlaysAt;                // кога за последно е вървяла картината и откога върви
+    private int tvSiteReloads;                             // презареждания едно след друго
+    private long tvSiteReloadAt;
+    private int tvLastCode;                                // с какъв код е отказан последният поток
+    private boolean tvFailed;                              // нищо не тръгна: екранът казва защо и чака избор
     private static final long TV_STABLE_MS = 45000;        // толкова добра картина = потокът е здрав
     private static final long TV_SAVED_START_MS = 8000;    // колко се чака запазен поток да тръгне
-    private static final long TV_STALL_MS = 15000;         // колко се търпи заседнала картина (на живо)
+    private static final long TV_STALL_MS = 15000;         // след толкова заседнала картина потокът се пуска наново
     private static final long TV_SEEK_MS = 5000;           // колко заседнала картина, преди да се опита скок към живия край
     private static final int TV_HTTP_TIMEOUT_MS = 8000;    // връзка/четене: по-малко от TV_STALL_MS, за да има време за повторен опит
     private static final long TV_FAIL_MEMORY = 6 * 3600 * 1000L; // толкова време сайтът с неуспех се пробва последен
@@ -7218,6 +7315,39 @@ public class MainActivity extends Activity {
     private int tvCapUsed(int si) {
         Integer v = tvCapMap.get(si);
         return v == null ? 0 : v;
+    }
+
+    private int tvPageUsed(int si) {
+        Integer v = tvPageMap.get(si);
+        return v == null ? 0 : v;
+    }
+
+    // Да върви ли каналът в плеъра на този сайт: избрано от потребителя или научено от прекъсванията.
+    private boolean tvOwn(TvSrc s) {
+        if (s.own != 0) return s.own == 1;
+        String host = hostOf(s.page);
+        return tvSessOwn.contains(s.page) || prefs.getInt("tvown:" + host, 0) >= 2
+                && System.currentTimeMillis() - prefs.getLong("tvownat:" + host, 0) < TV_OWN_MS;
+    }
+
+    // Пуска канала направо в плеъра на сайта.
+    private void tvTunePage(TvChan c, int src) { tvTuneStream(c, src, TV_OWN); }
+
+    // Сменя плеъра: от нашия към този на сайта и обратно.
+    private void tvOtherPlayer() {
+        TvChan c = tvCur;
+        int i = tvSrcNowIdx();
+        if (c == null || i < 0 || i >= c.srcs.size()) return;
+        TvSrc s = c.srcs.get(i);
+        boolean opening = tvStep >= 0 && tvStep < tvPlan.size() && tvPlan.get(tvStep)[1] == TV_PAGE;
+        if (!tvSite && !opening) {
+            if (tvCapturable(s)) tvTunePage(c, i);
+            else tvShowBanner(2500, "Няма друг поток на този сайт · → за друг сайт");
+            return;
+        }
+        int k = s.stream.isEmpty() || tvBrokenStream(s.stream, s.fails) ? 0 : -1;
+        while (k >= 0 && k < s.alts.size() && tvBrokenStream(s.alts.get(k)[0], tvAltFails(s.alts.get(k)))) k++;
+        tvTuneStream(c, i, k < s.alts.size() && !s.stream.isEmpty() ? k : TV_HUNT);
     }
 
     private boolean tvIsBad(String u) {
@@ -7266,7 +7396,8 @@ public class MainActivity extends Activity {
         if (i < 0 || i >= c.srcs.size()) i = 0;
         String r = c.srcs.get(i).site + "  ·  сайт " + (i + 1) + " от " + c.srcs.size();
         int m = tvStreamCount();
-        if (m > 1) r += "  ·  поток " + (tvStreamNowIdx() + 1) + " от " + m;
+        if (tvSite) r += "  ·  плеърът на сайта";
+        else if (m > 1) r += "  ·  поток " + (tvStreamNowIdx() + 1) + " от " + m;
         return r;
     }
 
@@ -7320,14 +7451,14 @@ public class MainActivity extends Activity {
         return s.stream.isEmpty() ? 0 : 1 + s.alts.size();
     }
 
-    // ◀: следващият работещ поток на същия сайт. Ако друг работещ няма, сайтът се търси за нови потоци
-    // (само сега, при нужда), които заменят неработещите.
+    // ◀: следващият работещ поток на същия сайт. Ако друг работещ няма, каналът минава в плеъра на
+    // самия сайт, а оттам обратно в нашия.
     private void tvSwitchStream(int dir) {
         TvChan c = tvCur;
         if (c == null) return;
         int m = tvStreamCount();
         int i = tvSrcNowIdx();
-        if (m >= 2 && i >= 0 && i < c.srcs.size()) {
+        if (!tvSite && m >= 2 && i >= 0 && i < c.srcs.size()) {
             TvSrc s = c.srcs.get(i);
             int idx = tvStreamNowIdx();
             for (int step = 1; step < m; step++) {
@@ -7340,7 +7471,7 @@ public class MainActivity extends Activity {
                 return;
             }
         }
-        tvMoreStart(true);
+        tvOtherPlayer();
     }
 
     // Избор на канал от потребителя (клик, смяна на източник): започва отначало.
@@ -7351,6 +7482,10 @@ public class MainActivity extends Activity {
         tvSwitches = 0;
         tvSessBad.clear();
         tvCapMap.clear();
+        tvPageMap.clear();
+        tvCuts.clear();
+        tvSessOwn.clear();
+        tvTrouble.reset();
         if (tvMoreChan != null && tvMoreChan != c) tvMoreChan = null;
         tvTune(c, firstSrc);
     }
@@ -7399,6 +7534,8 @@ public class MainActivity extends Activity {
             TvSrc s = c.srcs.get(i);
             boolean cap = tvCapturable(s);
             boolean capOk = cap && tvCapUsed(i) < TV_CAP_MAX;
+            // Сайт, чиито адреси изтичат: каналът остава в неговия плеър, както в браузъра на компютъра.
+            if (cap && tvOwn(s) && tvPageUsed(i) < TV_CAP_MAX) tvPlan.add(new int[]{i, TV_PAGE});
             // Поток, който няколко пъти поред не е тръгнал, вероятно е изтекъл: веднага към търсене.
             if (!s.stream.isEmpty() && !tvSessBad.contains(s.stream) && (s.fails < 3 || !cap)) {
                 tvPlan.add(new int[]{i, TV_DIRECT, -1});
@@ -7411,10 +7548,19 @@ public class MainActivity extends Activity {
             }
             if (capOk) tvPlan.add(new int[]{i, TV_CAPTURE});
         }
+        // Последна възможност преди отказ: страницата без филтъра за реклами, точно както на компютъра.
+        int raw = 0;
+        for (int i : order) {
+            if (raw >= 2 || !tvCapturable(c.srcs.get(i)) || c.srcs.get(i).own == 2 || tvPageUsed(i) >= TV_CAP_MAX) continue;
+            tvPlan.add(new int[]{i, TV_PAGE, 1});
+            raw++;
+        }
         if (tvForce != null && tvForce[0] >= 0 && tvForce[0] < n) {
             // Избран поток (от менюто или със ▲▼): пробва се пръв, дори да е бил отбелязан за счупен.
             TvSrc fs = c.srcs.get(tvForce[0]);
-            if (!fs.stream.isEmpty() && tvForce[1] < fs.alts.size()) {
+            if (tvForce[1] == TV_OWN || tvForce[1] == TV_HUNT) {
+                tvPlan.add(0, new int[]{tvForce[0], tvForce[1] == TV_OWN ? TV_PAGE : TV_CAPTURE});
+            } else if (!fs.stream.isEmpty() && tvForce[1] < fs.alts.size()) {
                 tvPlan.add(0, new int[]{tvForce[0], TV_DIRECT, tvForce[1]});
             }
         }
@@ -7449,6 +7595,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(tvStallRun);
         ui.removeCallbacks(tvSeekRun);
         ui.removeCallbacks(tvSeekCheckRun);
+        ui.removeCallbacks(tvRetryRun);
         tvSeekAt = 0;
         ui.removeCallbacks(tvStableRun);
         // Търсенето на още потоци (ако върви) се прекратява; закъснелият му резултат се пренебрегва.
@@ -7481,16 +7628,272 @@ public class MainActivity extends Activity {
             }
         }
         tvLis = null;
-        if (tvCapturing) {
+        ui.removeCallbacks(tvPageTick);
+        ui.removeCallbacks(tvSiteRun);
+        ui.removeCallbacks(tvSiteUncover);
+        if (tvCapturing || tvSite) {
+            tvNoteSite();
             tvCapturing = false;
+            tvSiteHide();
             tvDropWeb();
+            tvRawPage = false;
         }
     }
 
     // Затваря скритата страница (и цял екран, ако тя е поискала такъв).
     private void tvDropWeb() {
         if (customView != null && chromeClient != null) chromeClient.onHideCustomView();
+        if (tvSitePlayer != null) tvSitePlayer.close();
+        tvSitePlayer = null;
         destroyWeb();
+    }
+
+    // ---- каналът в плеъра на сайта ----
+
+    private void tvStartPage(TvSrc s, int si, boolean raw) {
+        tvPageMap.put(si, tvPageUsed(si) + 1);
+        tvCapturing = true;
+        tvPageOnly = true;
+        tvRawPage = raw || tvRawKnown(s);
+        tvTrouble.site(s.site).raw |= tvRawPage;
+        tvReloaded = false;
+        tvCapSrc = si;
+        tvBad.clear();
+        tvTrying = false;
+        tvOpenHidden(s, false);
+        tvArmStep(30000);
+    }
+
+    // Плеърът на този сайт вече е тръгвал само с рекламите си. След две седмици пак се пробва с филтъра.
+    private boolean tvRawKnown(TvSrc s) {
+        return rawHost(hostOf(s.page)) || System.currentTimeMillis() < prefs.getLong("tvraw:" + hostOf(s.page), 0);
+    }
+
+    // Плеърът на сайта чака рекламите си: страницата се отваря без филтъра, както в браузъра на компютъра.
+    private void tvOpenRaw() {
+        TvSrc s = tvCur.srcs.get(tvCapSrc);
+        tvTrouble.site(s.site).raw = true;
+        logEvent("ТВ: плеърът на сайта не тръгва с филтъра за реклами, отварям страницата без него");
+        tvWaitText("Отварям страницата без филтъра за реклами…");
+        tvRawPage = true;
+        tvReloaded = true;
+        tvPokeN = 0;
+        tvOpenHidden(s, false);
+        tvArmStep(30000);
+    }
+
+    // Вместо плеър сайтът показва надпис, че канала го няма: веднага към следващия сайт, а този днес се пробва последен.
+    private void tvSiteGone() {
+        TvSrc s = tvCur.srcs.get(tvCapSrc);
+        tvTrouble.site(s.site).said = tvSitePlayer.said();
+        logEvent("ТВ: " + s.site + " пише „" + tvSitePlayer.said() + "“");
+        long now = System.currentTimeMillis();
+        if (s.bad == 0 || now - s.chk > TV_CHK_GAP) {
+            s.bad++;
+            s.chk = now;
+            tvSave();
+        }
+        tvNextStep();
+    }
+
+    private boolean tvSitePlays() {
+        return tvSitePlayer != null && tvSitePlayer.playing(SystemClock.uptimeMillis());
+    }
+
+    // Може ли страницата, която се търси в момента, да излезе отпред.
+    private boolean tvSiteReady() {
+        return tvCapturing && !tvSearching && tvSitePlays() && tvCur != null && tvCapSrc >= 0 && tvCapSrc < tvCur.srcs.size()
+                && (tvPageOnly || tvCur.srcs.get(tvCapSrc).own != 2);
+    }
+
+    // Докато се чака: ако плеърът на сайта вече показва картина, а нашият не може, излиза той.
+    private final Runnable tvPageTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!tvMode || !tvCapturing || tvSearching || tvPlaying || tvSitePlayer == null) return;
+            tvSitePlayer.refresh();
+            long now = SystemClock.uptimeMillis();
+            if (!tvSiteReady()) tvPagePlaysAt = 0;
+            else if (tvPagePlaysAt == 0) tvPagePlaysAt = now;
+            boolean oursFailed = tvPageOnly || !tvBad.isEmpty() && !tvTrying;
+            if (tvPagePlaysAt != 0 && (oursFailed || tvSitePlayer.channel(now) && now - tvPagePlaysAt >= (tvTrying ? 9000 : 5000))) {
+                tvSiteShow();
+                return;
+            }
+            if (!tvTrying && tvSitePlayer.gone(now)) {
+                tvSiteGone();
+                return;
+            }
+            if (tvPageOnly && !tvRawPage && !tvSitePlayer.loading(now) && (tvSitePlayer.wantsAdverts() || now - tvPageAt >= 15000)) {
+                tvOpenRaw();
+                return;
+            }
+            if (!tvTrying && tvSitePlayer.hopeless(now)) {
+                logEvent("ТВ: сайтът отказва потока (код " + tvSitePlayer.code() + ")");
+                tvNextStep();
+                return;
+            }
+            ui.postDelayed(this, 1000);
+        }
+    };
+
+    // Страницата излиза отпред на цял екран и остава отворена, докато гледаш: потокът си го подновява тя.
+    private void tvSiteShow() {
+        if (!tvMode || tvSite || web == null || tvSitePlayer == null) return;
+        ui.removeCallbacks(tvStepTimeout);
+        ui.removeCallbacks(tvTryTimeout);
+        ui.removeCallbacks(tvCheckRun);
+        ui.removeCallbacks(tvPokeRun);
+        ui.removeCallbacks(tvPokeFallback);
+        ui.removeCallbacks(tvPageTick);
+        tvTryGen++;
+        tvTrying = false;
+        tvTryUrl = "";
+        tvReleasePlayer(); // декодерът на устройството трябва на страницата
+        tvCapturing = false;
+        tvSite = true;
+        tvPlaying = true;
+        tvSitePaused = false;
+        tvSiteReloads = 0;
+        tvSiteReloadAt = 0;
+        tvMoreChan = null;
+        WebSettings settings = web.getSettings();
+        settings.setBlockNetworkImage(false);
+        settings.setLoadsImagesAutomatically(true);
+        nativeSurface.setVisibility(View.GONE);
+        nativeLayer.setBackgroundColor(Color.TRANSPARENT);
+        tvSitePlayer.show();
+        TvSrc s = tvCur.srcs.get(tvCapSrc);
+        s.ok = tvCur.last = System.currentTimeMillis();
+        s.bad = 0;
+        tvSave();
+        prefs.edit().putString("tvlast", tvCur.id).apply();
+        tvPlayedAt = tvSiteOkAt = SystemClock.uptimeMillis();
+        if (tvRawPage && !tvRawKnown(s)) prefs.edit().putLong("tvraw:" + hostOf(s.page), System.currentTimeMillis() + TV_OWN_MS).apply();
+        logEvent("ТВ: " + tvCur.name + " върви в плеъра на " + s.site + (tvRawPage ? " (без филтъра за реклами)" : ""), true);
+        journal("N", 0, "каналът върви в плеъра на сайта", false);
+        if (tvStartAt != 0) {
+            long took = SystemClock.uptimeMillis() - tvStartAt;
+            tvStartAt = 0;
+            if (took >= 5000) journal("T", took, "до първата картина", false);
+        }
+        ui.postDelayed(tvSiteUncover, 700); // докато плеърът се разпъне
+        updateState();
+        ui.postDelayed(tvSiteRun, 3000);
+    }
+
+    private final Runnable tvSiteUncover = new Runnable() {
+        @Override
+        public void run() {
+            if (!tvSite) return;
+            tvWaitHide();
+            tvShowBanner(5000, "Каналът върви в плеъра на сайта" + (tvRawPage ? " и с неговите реклами" : ""));
+        }
+    };
+
+    // Курсор върху плеъра на сайта: за бутон „Затвори“, звук или качество, които са само в страницата.
+    private void tvPointer(boolean on) {
+        if (tvPointer == on || on && (!tvSite || web == null)) return;
+        tvPointer = on;
+        tvHideBannerNow();
+        nativeLayer.setVisibility(on ? View.GONE : View.VISIBLE);
+        cursorTemp = on; // дори курсорът да е изключен за този сайт
+        if (on) {
+            cx = root.getWidth() / 2f;
+            cy = root.getHeight() / 2f;
+            updateCursor();
+            pokeCursor();
+            Toast.makeText(this, "Стрелките движат курсора, OK натиска.\nНазад – край на курсора.", Toast.LENGTH_LONG).show();
+        } else tvFocusVideo();
+        updateState();
+    }
+
+    private void tvSiteHide() {
+        if (!tvSite) return;
+        tvPointer(false);
+        tvSite = false;
+        nativeSurface.setVisibility(View.VISIBLE);
+        nativeLayer.setBackgroundColor(Color.BLACK);
+    }
+
+    // Плеърът на сайта сам се оправя след прекъсване. Намесата е рядка: до две презареждания, после друг сайт.
+    private final Runnable tvSiteRun = new Runnable() {
+        @Override
+        public void run() {
+            if (!tvMode || !tvSite || tvSitePlayer == null || web == null) return;
+            tvSitePlayer.refresh();
+            long now = SystemClock.uptimeMillis();
+            long still = now - tvSiteOkAt;
+            boolean reloaded = tvSiteReloadAt > tvSiteOkAt; // след последната картина страницата вече е отворена наново
+            if (tvSitePaused || tvSitePlays()) {
+                if (still >= 6000 && !tvSitePaused) {
+                    journal("B", still, reloaded ? "плеърът на сайта тръгна след презареждане" : "плеърът на сайта продължи сам", true);
+                    if (tvWait.getVisibility() == View.VISIBLE) ui.postDelayed(tvSiteUncover, 700);
+                    else tvShowBanner(1800, null);
+                }
+                if (now - tvSiteReloadAt > 120000) tvSiteReloads = 0;
+                tvSiteOkAt = now;
+            } else if (reloaded ? now - tvSiteReloadAt >= 40000 || tvSitePlayer.gone(now) : still >= 30000 && tvSiteReloads >= 2) {
+                tvDropped("плеърът на сайта спря");
+                return;
+            } else if (!reloaded && still >= 30000) {
+                tvSiteReloads++;
+                tvSiteReloadAt = now;
+                logEvent("ТВ: плеърът на сайта спря, презареждам страницата");
+                tvHideBannerNow();
+                tvWaitShow(tvCur);
+                tvWaitText("Сайтът спря. Отварям го отново…");
+                web.reload();
+            } else if (!reloaded && still >= 6000) {
+                if (tvSitePlayer.paused()) tvSitePlayer.pause(false); // спрян от страницата, не от дистанционното
+                tvShowBanner(0, "Сайтът зарежда…");
+            }
+            ui.postDelayed(this, 3000);
+        }
+    };
+
+    // Какво се случи в страницата: за обяснението, ако каналът не тръгне.
+    private void tvNoteSite() {
+        TvSitePlayer page = tvSitePlayer;
+        if (page == null || tvCur == null || tvCapSrc < 0 || tvCapSrc >= tvCur.srcs.size()) return;
+        TvTrouble.Site site = tvTrouble.site(tvCur.srcs.get(tvCapSrc).site);
+        site.lists += page.lists();
+        site.parts += page.parts();
+        if (page.code() > 0) site.streamCode = page.code();
+        if (site.net.isEmpty()) site.net = page.net();
+    }
+
+    private TvTrouble.Site tvSiteNow() {
+        int i = tvSrcNowIdx();
+        return tvCur == null || i < 0 || i >= tvCur.srcs.size() ? null : tvTrouble.site(tvCur.srcs.get(i).site);
+    }
+
+    // Сайт, който спира вече тръгнал поток, сменя адресите му. Отворената страница ги подновява сама.
+    private void tvLearnCut(TvSrc s, long ran) {
+        if (!tvCapturable(s) || s.own == 2) return;
+        Integer before = tvCuts.get(s.page);
+        int cuts = before == null ? 1 : before + 1;
+        tvCuts.put(s.page, cuts);
+        boolean expired = ran >= 20000 && (TvPatience.of(tvLastCode) == TvPatience.Trouble.REFUSED || tvLastCode == 404);
+        if (!expired && cuts < 2) return;
+        tvSessOwn.add(s.page);
+        if (!expired) return;
+        String key = "tvown:" + hostOf(s.page);
+        prefs.edit().putInt(key, prefs.getInt(key, 0) + 1).putLong("tvownat:" + hostOf(s.page), System.currentTimeMillis()).apply();
+        logEvent("ТВ: адресът на потока изтече (код " + tvLastCode + "), минавам на плеъра на " + s.site);
+    }
+
+    private void tvReleasePlayer() {
+        if (player == null) return;
+        if (tvLis != null) player.removeListener(tvLis);
+        tvLis = null;
+        try {
+            player.release();
+        } catch (Exception ignored) {
+            // вече е освободен
+        }
+        player = null;
+        traceOn = null;
     }
 
     // Картината се побира в екрана със запазени пропорции (4:3 каналите не се разтягат).
@@ -7533,7 +7936,7 @@ public class MainActivity extends Activity {
                 }
                 if (mark) tvSave();
             }
-            tvGiveUp();
+            tvFail();
             return;
         }
         int[] st = tvPlan.get(tvStep);
@@ -7554,6 +7957,14 @@ public class MainActivity extends Activity {
                 tvWaitText("Пускам запазения поток от " + s.site + "…");
                 tvTryUrl(s.stream, tvHeadersOf(s), tvUaOf(s), st[0], false);
             }
+        } else if (st[1] == TV_PAGE) {
+            TvTrouble.Site known = tvTrouble.find(s.site);
+            if (st.length > 2 && known != null && (known.closed() || known.raw)) {
+                tvNextStep();
+                return;
+            }
+            tvWaitText("Отварям плеъра на " + s.site + "…");
+            tvStartPage(s, st[0], st.length > 2);
         } else {
             tvWaitText(s.stream.isEmpty() ? "Търся канала в " + s.site + "…"
                     : "Запазеният поток не тръгна. Търся нов в " + s.site + "…");
@@ -7655,8 +8066,11 @@ public class MainActivity extends Activity {
         final int my = ++tvTryGen;
         tvBufAt = 0;
         tvSeekTried = false;
-        tvBlwTried = false;
+        tvPatience.reset();
+        tvRetryWhy = "";
+        tvLastCode = 0;
         tvSeekAt = 0;
+        ui.removeCallbacks(tvRetryRun);
         ui.removeCallbacks(tvSeekRun);
         ui.removeCallbacks(tvSeekCheckRun);
         tvTrying = true;
@@ -7693,29 +8107,17 @@ public class MainActivity extends Activity {
                     } else if (state == Player.STATE_BUFFERING) {
                         if (tvPlaying) tvBuffering();
                     } else if (state == Player.STATE_ENDED) {
-                        tvTryFailed("потокът свърши");
+                        if (!tvWaitSame(TvPatience.Trouble.BUSY, "потокът свърши")) tvTryFailed("потокът свърши");
                     }
                 }
 
                 @Override
                 public void onPlayerError(PlaybackException error) {
                     if (my != tvTryGen || !tvMode) return;
-                    if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
-                            && !tvBlwTried && player != null) {
-                        // Препоръката на Media3 за тази грешка: обратно към живия край и ново приготвяне.
-                        // Само веднъж за опит; ако не помогне, потокът се сменя както преди.
-                        tvBlwTried = true;
-                        try {
-                            journal("R", 0, "изостанал от живия край (BEHIND_LIVE_WINDOW): скок и ново приготвяне", false);
-                            logEvent("ТВ: изостанал от живия край, скачам към него");
-                            player.seekToDefaultPosition();
-                            player.prepare();
-                            return;
-                        } catch (Exception ignored) {
-                            // не стана: смяна на потока
-                        }
-                    }
-                    tvTryFailed(tvErrInfo(error));
+                    boolean behind = error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW;
+                    String info = tvErrInfo(error);
+                    tvLastCode = tvErrCode(error);
+                    if (!tvWaitSame(behind ? TvPatience.Trouble.BEHIND : TvPatience.of(tvErrCode(error)), info)) tvTryFailed(info);
                 }
 
                 @Override
@@ -7752,6 +8154,53 @@ public class MainActivity extends Activity {
         return (new DefaultLoadControl.Builder().setBufferDurationsMs(15000,30000,1500,6000).setTargetBufferBytes(32*1024*1024).setPrioritizeTimeOverSizeThresholds(true)).build();
     }
 
+    // Картината вече е вървяла и спря: първо се чака и се пуска пак същият поток, както прави плеърът на сайта.
+    // false = чакано е достатъчно (или още не е имало картина) и е време за друг поток.
+    private boolean tvWaitSame(TvPatience.Trouble trouble, String why) {
+        if (player == null || !tvPlaying && trouble != TvPatience.Trouble.BEHIND) return false;
+        long now = SystemClock.uptimeMillis(), in = tvPatience.retryIn(trouble, tvHasSpare(), now);
+        if (in == TvPatience.STOP) return false;
+        if (trouble == TvPatience.Trouble.BEHIND) {
+            journal("R", 0, "изостанал от живия край (BEHIND_LIVE_WINDOW): скок и ново приготвяне", false);
+            logEvent("ТВ: изостанал от живия край, скачам към него");
+        } else {
+            if (tvRetryWhy.isEmpty()) logEvent("ТВ: сайтът прекъсна (" + why + "), чакам същия поток");
+            tvRetryWhy = why;
+            tvShowBanner(0, "Сайтът прекъсна за малко. Изчаквам…");
+        }
+        if (tvPlaying) tvBuffering();
+        tvRetryGen = tvTryGen;
+        ui.removeCallbacks(tvRetryRun);
+        ui.postDelayed(tvRetryRun, in);
+        return true;
+    }
+
+    private final Runnable tvRetryRun = new Runnable() {
+        @Override
+        public void run() {
+            if (!tvMode || player == null || tvRetryGen != tvTryGen) return;
+            try {
+                player.seekToDefaultPosition();
+                player.prepare();
+            } catch (Exception e) {
+                tvTryFailed("грешка " + e.getClass().getSimpleName());
+            }
+        }
+    };
+
+    // Има ли в плана друг запазен поток, който може да тръгне веднага.
+    private boolean tvHasSpare() {
+        if (tvCur == null) return false;
+        for (int k = Math.max(0, tvStep + 1); k < tvPlan.size(); k++) {
+            int[] st = tvPlan.get(k);
+            TvSrc s = tvCur.srcs.get(st[0]);
+            int alt = st.length > 2 ? st[2] : -1;
+            String url = st[1] != TV_DIRECT || alt >= s.alts.size() ? "" : alt < 0 ? s.stream : s.alts.get(alt)[0];
+            if (!url.isEmpty() && !tvSessBad.contains(url)) return true;
+        }
+        return false;
+    }
+
     private int tvTryTimeoutGen;
     private final Runnable tvTryTimeout = new Runnable() {
         @Override
@@ -7766,7 +8215,15 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             if (!tvMode || tvPlaying || tvTimeoutGen != tvStepGen) return;
-            logEvent("ТВ: не намерих поток навреме");
+            if (tvSiteReady()) {
+                tvSiteShow();
+                return;
+            }
+            logEvent(tvPageOnly ? "ТВ: плеърът на сайта не тръгна навреме" : "ТВ: не намерих поток навреме");
+            if (tvCapturing && tvPageOnly && tvCur != null) {
+                String host = hostOf(tvCur.srcs.get(tvCapSrc).page);
+                prefs.edit().remove("tvown:" + host).remove("tvraw:" + host).apply();
+            }
             tvNextStep();
         }
     };
@@ -7786,6 +8243,9 @@ public class MainActivity extends Activity {
             tvDropped(why);
             return;
         }
+        TvTrouble.Site site = tvSiteNow();
+        // Отказът на запазен адрес не говори нищо (може просто да е стар), а на току-що взет от страницата - да.
+        if (site != null && tvCapturing && tvLastCode > 0) site.streamCode = tvLastCode;
         // В това гледане потокът, който не тръгна, не се пробва втори път.
         if (tvTryUrl != null && !tvTryUrl.isEmpty()) tvSessBad.add(tvTryUrl);
         if (tvCapturing) {
@@ -7802,6 +8262,10 @@ public class MainActivity extends Activity {
                 }
             }
             tvLis = null;
+            if (tvSiteReady()) {
+                tvSiteShow();
+                return;
+            }
             tvWaitText("Този поток не тръгна. Търся друг…");
             ui.postDelayed(tvCheckRun, 200);
             return;
@@ -7836,6 +8300,8 @@ public class MainActivity extends Activity {
     // Картината тръгна.
     private void tvReady(String url, HashMap<String, String> props, String ua, int si,
                          boolean viaCapture) {
+        tvPatience.up(SystemClock.uptimeMillis());
+        ui.removeCallbacks(tvRetryRun);
         if (tvPlaying) {
             // Върнало се е от буфериране.
             ui.removeCallbacks(tvStallRun);
@@ -7852,9 +8318,13 @@ public class MainActivity extends Activity {
             }
             if (tvBufAt != 0) {
                 long dur = SystemClock.uptimeMillis() - tvBufAt;
-                String before = tvBufInfo;
+                String before = tvBufInfo, waited = tvRetryWhy;
                 tvBufAt = 0;
-                if (dur >= 800) journal("B", dur, "започна: " + before + " → сега: " + journalPlayer(), true);
+                tvRetryWhy = "";
+                if (!waited.isEmpty()) {
+                    journal("W", dur, "изчаках същия поток и той тръгна (" + waited + ")", true);
+                    logEvent("ТВ: същият поток тръгна пак след " + journalDur(dur));
+                } else if (dur >= 800) journal("B", dur, "започна: " + before + " → сега: " + journalPlayer(), true);
             }
             if(tvSearchWeb!=null)return;
             tvShowBanner(1800, null);
@@ -7983,7 +8453,20 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
                 // без подробност в записа
             }
-            tvTraceJournal((TV_STALL_MS / 1000) + " сек. буфериране" + (tvSeekAt != 0 ? " (след скока)" : ""), false);
+            long now = SystemClock.uptimeMillis();
+            tvTraceJournal(((now - tvBufAt) / 1000) + " сек. буфериране" + (tvSeekAt != 0 ? " (след скока)" : ""), false);
+            long left = tvPatience.left(tvHasSpare(), now);
+            if (left > 2000 && player != null) {
+                // Връзката може да е увиснала: същият поток се пуска наново с нови връзки.
+                if (tvRetryWhy.isEmpty()) logEvent("ТВ: картината заседна" + info + ", пускам същия поток наново");
+                tvRetryWhy = "заседна";
+                tvRetryGen = tvTryGen;
+                player.stop();
+                ui.removeCallbacks(tvRetryRun);
+                ui.post(tvRetryRun);
+                ui.postDelayed(this, Math.min(left, TV_STALL_MS));
+                return;
+            }
             tvDropped("потокът заседна" + info);
         }
     };
@@ -8014,6 +8497,7 @@ public class MainActivity extends Activity {
 
     private void tvBuffering() {
         boolean fresh = tvBufAt == 0;
+        tvPatience.down(SystemClock.uptimeMillis());
         if (fresh) {
             tvBufAt = SystemClock.uptimeMillis();
             tvBufInfo = journalPlayer() + (tvSearchWeb != null ? " · върви търсене" : "");
@@ -8025,12 +8509,12 @@ public class MainActivity extends Activity {
             }
         }
         if(tvSearchWeb!=null)return;
-        tvShowBanner(0, "Зареждане…");
-        // На живо картина, която не помръдва TV_STALL_MS (15 сек.), е заседнала.
-        // Срокът се брои от първото влизане в буфериране и не се удължава от по-късни повиквания.
-        ui.removeCallbacks(tvStallRun);
-        ui.postDelayed(tvStallRun, Math.max(0, TV_STALL_MS - (SystemClock.uptimeMillis() - tvBufAt)));
+        if (tvRetryWhy.isEmpty()) tvShowBanner(0, "Зареждане…");
+        // На живо картина, която не помръдва TV_STALL_MS (15 сек.), е заседнала: tvStallRun решава
+        // дали потокът да се пусне наново или е чакано достатъчно. Срокът се брои от първото буфериране.
         if (fresh) {
+            ui.removeCallbacks(tvStallRun);
+            ui.postDelayed(tvStallRun, TV_STALL_MS);
             tvSeekGen = tvBufGen;
             ui.removeCallbacks(tvSeekRun);
             ui.postDelayed(tvSeekRun, TV_SEEK_MS);
@@ -8071,8 +8555,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    // 5 секунди буфериране: първо снимка, после (само на живо, веднъж за опит) скок към живия край.
-    // Срокът TV_STALL_MS за смяна на потока не се пипа.
+    // 5 секунди буфериране: първо снимка, после (само на живо, веднъж за спиране) скок към живия край.
     private final Runnable tvSeekRun = new Runnable() {
         @Override
         public void run() {
@@ -8180,7 +8663,9 @@ public class MainActivity extends Activity {
         if (ran > 120000) {
             tvRestarts = 0;
             tvSwitches = 0;
+            tvPageMap.clear();
         }
+        if (tvSite) tvPageMap.put(tvSrcNowIdx(), TV_CAP_MAX); // страницата вече е презареждана: ред е на друго
         tvRestarts++;
         TvChan c = tvCur;
         if (c == null) return;
@@ -8197,15 +8682,38 @@ public class MainActivity extends Activity {
         // Докато върви търсенето на още потоци, скритата страница може да натовари кутията и картината
         // да заседне заради нея: тогава потокът не се обвинява.
         boolean searchBusy = now < tvSearchBusyUntil;
-        if (ran < TV_STABLE_MS && !searchBusy) tvMarkStall(c, cur, nz(tvTryUrl), ran);
+        if (ran < TV_STABLE_MS && !searchBusy && !tvSite) tvMarkStall(c, cur, nz(tvTryUrl), ran);
+        if (!tvSite && cur >= 0 && cur < c.srcs.size()) tvLearnCut(c.srcs.get(cur), ran);
         // Even a stream that ran well must yield to its alternatives after failure.
         // Only the short failures above affect persistent reliability counters.
         if(!nz(tvTryUrl).isEmpty())tvSessBad.add(tvTryUrl);
         if (tvRestarts <= TV_MAX_RESTARTS) tvTune(c, cur);
-        else tvGiveUp();
+        else tvFail();
     }
 
-    // Нищо не тръгна: чак сега се отваря самият сайт на основния източник.
+    // Нищо не тръгна: екранът казва защо и какво може да се направи.
+    private void tvFail() {
+        if (tvCur == null || tvWait == null) {
+            tvGiveUp();
+            return;
+        }
+        tvStopAttempt(true);
+        tvStepGen++;
+        tvStep = tvPlan.size();
+        tvPlaying = false;
+        tvWaitShow(tvCur);
+        tvFailed = true;
+        String why = tvTrouble.text();
+        tvWaitSpin.setVisibility(View.GONE);
+        tvWaitMsg.setText(why);
+        tvWaitMsg.setTextColor(TvTheme.TEXT);
+        tvWaitHint.setText("OK  Опитай пак     ←  Отвори сайта" + (tvCur.srcs.size() > 1 ? "     →  Друг сайт" : "")
+                + "     ↑ ↓  Друг канал     Назад  Списък");
+        logEvent("ТВ: " + tvCur.name + " не тръгна: " + why.replace('\n', ' '));
+        updateState();
+    }
+
+    // Отваря самия сайт на основния източник с курсора.
     private void tvGiveUp() {
         final TvChan c = tvCur;
         int idx = tvFirstSrc;
@@ -8229,9 +8737,7 @@ public class MainActivity extends Activity {
             }
             page = found[1];
         }
-        logEvent("ТВ: " + c.name + " не тръгна, отварям сайта " + s.site, true);
-        Toast.makeText(this, "„" + c.name + "“ не тръгна сам. Отварям сайта " + s.site + ".",
-                Toast.LENGTH_LONG).show();
+        logEvent("ТВ: отварям сайта " + s.site + " за " + c.name, true);
         openSite(new String[]{s.site, page, s.mode, "Телевизия"});
         siteReturn = new Runnable() {
             @Override
@@ -8281,6 +8787,7 @@ public class MainActivity extends Activity {
 
     private void tvStartCapture(TvSrc s, int si) {
         tvCapturing = true;
+        tvPageOnly = tvRawPage = false;
         tvReloaded = false;
         tvCapSrc = si;
         tvBad.clear();
@@ -8318,11 +8825,22 @@ public class MainActivity extends Activity {
         }
         reqTotal.set(0);
         reqBlocked.set(0);
-        logEvent("ТВ: търся поток през " + s.site, true);
+        logEvent((tvPageOnly && !quiet ? "ТВ: отварям плеъра на " : "ТВ: търся поток през ") + s.site, true);
         if (web == null) createWebView();
         applyUserAgent();
         tvNoImages(web);
         tvSearchWeb=quiet?web:null;
+        if (!quiet) {
+            if (tvSitePlayer != null) tvSitePlayer.close();
+            tvSitePlayer = new TvSitePlayer(web);
+            tvSitePlayer.attach();
+            tvPagePlaysAt = 0;
+            tvPageAt = SystemClock.uptimeMillis();
+            tvTrouble.browser(browserVersion());
+            tvTrouble.site(s.site);
+            ui.removeCallbacks(tvPageTick);
+            ui.postDelayed(tvPageTick, 1000);
+        }
         if (quiet) {
             try {
                 web.getSettings().setMediaPlaybackRequiresUserGesture(true);
@@ -8390,22 +8908,26 @@ public class MainActivity extends Activity {
                     tvPokeN = 1;
                 }
                 // Плеър в чужда рамка не се достига със скрипт: натискаме върху него като потребител.
-                if (tvSearching || n == 3 || n == 6) tvTapPlayer();
+                if (tvSearching || (n == 3 || n == 6) && !tvSitePlays()) tvTapPlayer();
             }
             if (n < 9) ui.postDelayed(this, n < 3 ? 2300 : 3500);
         }
     };
 
-    // Име на грешката на плеъра и, ако сървърът е отказал, кодът му (403, 404...).
-    private static String tvErrInfo(PlaybackException e) {
+    // Кодът, с който е отказал сървърът (403, 404...), или 0.
+    private static int tvErrCode(PlaybackException e) {
         Throwable t = e;
         for (int i = 0; t != null && i < 6; i++, t = t.getCause()) {
             if (t instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
-                return e.getErrorCodeName() + ", HTTP "
-                        + ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) t).responseCode;
+                return ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) t).responseCode;
             }
         }
-        return e.getErrorCodeName();
+        return 0;
+    }
+
+    private static String tvErrInfo(PlaybackException e) {
+        int code = tvErrCode(e);
+        return e.getErrorCodeName() + (code == 0 ? "" : ", HTTP " + code);
     }
 
     private boolean tvReloaded;
@@ -8488,8 +9010,12 @@ public class MainActivity extends Activity {
     }
 
     // Страницата е заредена с грешка: няма смисъл да се чака.
-    private void tvCaptureError(String why) {
+    private void tvCaptureError(String why, int code) {
         logEvent("ТВ: страницата не се зареди (" + why + ")");
+        if (!tvSearching && tvCur != null && tvCapSrc >= 0 && tvCapSrc < tvCur.srcs.size()) {
+            TvTrouble.Site site = tvTrouble.site(tvCur.srcs.get(tvCapSrc).site);
+            if (code > 0) site.pageCode = code; else site.failed = true;
+        }
         if (tvSearching) {
             // Търсенето на още потоци: каналът си свири, няма стъпка за прескачане.
             ui.post(tvSearchEndRun);
@@ -8514,7 +9040,7 @@ public class MainActivity extends Activity {
 
     // Проверява дали страницата вече е поискала видео поток и пробва най-вероятния.
     private void tvCheck() {
-        if (!tvMode || !tvCapturing || tvTrying || tvPlaying || tvCur == null) return;
+        if (!tvMode || !tvCapturing || tvPageOnly || tvTrying || tvPlaying || tvCur == null) return;
         if (tvCapSrc < 0 || tvCapSrc >= tvCur.srcs.size()) return;
         TvSrc s = tvCur.srcs.get(tvCapSrc);
         String pref = s.stream.isEmpty() ? "" : hostOf(s.stream);
@@ -8588,23 +9114,24 @@ public class MainActivity extends Activity {
         tvWaitNow = text("", 24, TvTheme.BLUE_LIGHT, tfMedium, true);
         tvWaitNow.setGravity(Gravity.CENTER);
         c.addView(tvWaitNow, lpTopW(MP, WC, u(4)));
-        ProgressBar pb = new ProgressBar(this);
-        pb.setIndeterminate(true);
-        pb.getIndeterminateDrawable().setColorFilter(TvTheme.FOCUS, PorterDuff.Mode.SRC_IN);
-        c.addView(pb, lpTopW(u(56), u(56), u(34)));
-        tvWaitMsg = text("", 22, TvTheme.MUTED, tfMedium, true);
+        tvWaitSpin = new ProgressBar(this);
+        tvWaitSpin.setIndeterminate(true);
+        tvWaitSpin.getIndeterminateDrawable().setColorFilter(TvTheme.FOCUS, PorterDuff.Mode.SRC_IN);
+        c.addView(tvWaitSpin, lpTopW(u(56), u(56), u(34)));
+        tvWaitMsg = text("", 22, TvTheme.MUTED, tfMedium, false);
         tvWaitMsg.setGravity(Gravity.CENTER);
+        tvWaitMsg.setLineSpacing(u(6), 1f);
         c.addView(tvWaitMsg, lpTopW(MP, WC, u(14)));
         tvWaitChips = new LinearLayout(this);
         tvWaitChips.setOrientation(LinearLayout.HORIZONTAL);
         tvWaitChips.setGravity(Gravity.CENTER);
         c.addView(tvWaitChips, lpTopW(MP, WC, u(26)));
         tvWait.addView(c, new FrameLayout.LayoutParams(MP, WC, Gravity.CENTER));
-        TextView hint = text("OK  Отвори сайта     ←  Друг поток     →  Друг сайт     Назад  Отказ", 17, TvTheme.MUTED, tfMedium, true);
+        tvWaitHint = text("", 17, TvTheme.MUTED, tfMedium, true);
         FrameLayout.LayoutParams hl = new FrameLayout.LayoutParams(WC, WC,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         hl.bottomMargin = u(40);
-        tvWait.addView(hint, hl);
+        tvWait.addView(tvWaitHint, hl);
         tvWait.setVisibility(View.GONE);
         nativeLayer.addView(tvWait, new FrameLayout.LayoutParams(MP, MP));
 
@@ -8651,10 +9178,14 @@ public class MainActivity extends Activity {
     // „Още“ в лентата на плеъра: пауза, управление на канала, всички раздели.
     private void tvPlayerSettings(){
         final TvChan c=tvCur;if(c==null)return;
-        LinearLayout card=tvCard(c.name,"");
+        LinearLayout card=tvCard(c.name,tvLine());
         LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout first=tvChoice(null,player!=null && player.getPlayWhenReady()?"Пауза":"Пусни",null,1,()->{tvDialogClose();tvTogglePause();});
+        LinearLayout first=tvChoice(null,(tvSite?!tvSitePaused:player!=null && player.getPlayWhenReady())?"Пауза":"Пусни",null,1,()->{tvDialogClose();tvTogglePause();});
         list.addView(first,lp(MP,u(62)));
+        int now=tvSrcNowIdx();
+        if(now>=0 && now<c.srcs.size() && tvCapturable(c.srcs.get(now)))
+            list.addView(tvChoice(null,tvSite?"Мини на нашия плеър":"Мини на плеъра на сайта",null,0,()->{tvDialogClose();tvOtherPlayer();}),lpTopW(MP,u(62),u(10)));
+        if(tvSite)list.addView(tvChoice(null,"Курсор",null,0,()->{tvDialogClose();tvPointer(true);}),lpTopW(MP,u(62),u(10)));
         list.addView(tvChoice(null,"Управление на канала",null,0,()->{tvDialogClose();tvChannelMenu(c);}),lpTopW(MP,u(62),u(10)));
         list.addView(tvChoice(null,"Всички раздели",null,0,()->{tvDialogClose();showSectionMenu();}),lpTopW(MP,u(62),u(10)));
         list.addView(tvChoice(null,"Назад",null,0,()->tvDialogClose()),lpTopW(MP,u(62),u(10)));
@@ -8740,9 +9271,16 @@ public class MainActivity extends Activity {
         tvWaitPlate.setChan(c.name);
         tvWaitName.setText(c.name);
         tvWaitNow.setText(event == null ? "Канал " + (tvChans.indexOf(c) + 1) : event.title + "   ·   " + tvEventTime(event));
+        tvFailed = false;
+        tvWaitSpin.setVisibility(View.VISIBLE);
         tvWaitMsg.setText("");
+        tvWaitMsg.setTextColor(TvTheme.MUTED);
+        tvWaitHint.setText("OK  Отвори сайта     ←  Друг поток     →  Друг сайт     Назад  Отказ");
         tvRefreshWait();
     }
+
+    private ProgressBar tvWaitSpin;
+    private TextView tvWaitHint;
 
     private void tvWaitHide() {
         tvFadeOut(tvWait);
@@ -8769,9 +9307,10 @@ public class MainActivity extends Activity {
             }
             int state;
             String word;
+            TvTrouble.Site trouble = tvTrouble.find(tvCur.srcs.get(i).site);
             if (i == cur) {
                 state = 1;
-                word = curKind == TV_DIRECT ? "пускам" : "търся";
+                word = curKind == TV_DIRECT ? "пускам" : curKind == TV_PAGE ? "отварям" : "търся";
             } else if (!has) {
                 state = 2;
                 word = "няма поток";
@@ -8780,7 +9319,7 @@ public class MainActivity extends Activity {
                 word = "чака";
             } else {
                 state = 2;
-                word = "не тръгна";
+                word = trouble == null ? "не тръгна" : trouble.word();
             }
             LinearLayout chip = new LinearLayout(this);
             chip.setOrientation(LinearLayout.HORIZONTAL);
@@ -8837,7 +9376,7 @@ public class MainActivity extends Activity {
         tvBanner.setControls(tvControlsOpen);
         tvFavouriteControl.setText(favourite ? "В любими" : "Любим");
         tvFavouriteControl.setTextColor(favourite ? TvTheme.WARNING : TvTheme.TEXT);
-        int count = tvStreamCount();
+        int count = tvSite ? 0 : tvStreamCount();
         tvStreamControl.setText(count > 1 ? "Потоци " + (tvStreamNowIdx() + 1) + "/" + count : "Потоци");
     }
 
@@ -8915,6 +9454,16 @@ public class MainActivity extends Activity {
     }
 
     private void tvTogglePause() {
+        if (tvSite) {
+            if (!tvSitePlayer.pause(!tvSitePaused)) {
+                tvShowBanner(2500, "Този сайт не позволява пауза оттук");
+                return;
+            }
+            tvSitePaused = !tvSitePaused;
+            tvSiteOkAt = SystemClock.uptimeMillis();
+            tvShowBanner(2500, tvSitePaused ? "❚❚  Пауза" : "▶  Пуснато");
+            return;
+        }
         if (player == null || !tvPlaying) return;
         boolean play = !player.getPlayWhenReady();
         player.setPlayWhenReady(play);
@@ -8994,6 +9543,19 @@ public class MainActivity extends Activity {
                 empty.addView(text("Добави адрес или потърси от сайта.",20,TvTheme.MUTED,tfMedium,false),lpTopW(MP,WC,u(10)));
                 rows.addView(empty,lp(MP,WC));
             }
+            if(tvCapturable(source)){
+                boolean active=here && tvSite;
+                String status=active?"Възпроизвежда се":source.own==1?"Винаги":source.own==2?"Изключен":tvOwn(source)?"Пръв":"";
+                LinearLayout row=tvStreamRow("Плеърът на сайта","Страницата остава отворена, както на компютъра",status,active?TvTheme.PLAYING:TvTheme.MUTED,active,
+                        ()->{if(streamDialog!=null)streamDialog.dismiss();tvTunePage(channel,si);},
+                        ()->{if(streamDialog!=null)streamDialog.dismiss();tvOwnMenu(channel,si);});
+                row.setOnKeyListener((v,key,event)->{
+                    if(event.getAction()==KeyEvent.ACTION_DOWN && key==KeyEvent.KEYCODE_DPAD_LEFT)return siteViews.get(selected[0]).requestFocus();
+                    return false;
+                });
+                rows.addView(row,lpTopW(MP,WC,u(10)));
+                if(preferred[0]==null || active)preferred[0]=row;
+            }
             LinearLayout.LayoutParams svl=new LinearLayout.LayoutParams(MP,0,1f);svl.topMargin=u(18)-edge;svl.leftMargin=svl.rightMargin=-edge;
             right.addView(TvTheme.scroll(this,rows,edge),svl);
             LinearLayout actions=new LinearLayout(this);actions.setGravity(Gravity.CENTER_VERTICAL);actions.setClipChildren(false);
@@ -9058,6 +9620,25 @@ public class MainActivity extends Activity {
             dialog.getWindow().setLayout(Math.min(u(1180),screenWidth-u(40)),WC);
         }
         siteViews.get(selected[0]).requestFocus();
+    }
+
+    // Кога каналът да върви в плеъра на сайта (задържане на OK върху реда му).
+    private void tvOwnMenu(final TvChan c,final int i){
+        final TvSrc s=c.srcs.get(i);
+        LinearLayout card=tvCard("Плеърът на сайта",c.name+"  ·  "+s.site);
+        LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);
+        String[] names={"Когато нашият не може","Винаги","Никога"};View first=null;
+        for(int k=0;k<names.length;k++){
+            final int own=k;
+            LinearLayout row=tvChoice(null,names[k],s.own==k?"● избрано":null,s.own==k?1:0,()->{
+                s.own=own;tvSave();tvDialogClose();
+                if(tvMode && tvCur==c)tvStreamPicker();
+            });
+            list.addView(row,lpTopW(MP,u(62),u(k==0?0:10)));
+            if(s.own==k)first=row;
+        }
+        card.addView(list,lpTopW(MP,WC,u(24)));
+        tvDialogShow(card,700,first);
     }
 
     // Ред с поток: име, хост и състояние вдясно. OK пуска, задържане на OK показва подробности.
@@ -9214,7 +9795,7 @@ public class MainActivity extends Activity {
         int code = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
         // Задържане на OK: избор на качество.
-        if (down && e.getRepeatCount() == 10 && (code == KeyEvent.KEYCODE_DPAD_CENTER
+        if (down && !tvFailed && e.getRepeatCount() == 10 && (code == KeyEvent.KEYCODE_DPAD_CENTER
                 || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
             tvHideListNow();
             tvQualityDialog();
@@ -9249,7 +9830,8 @@ public class MainActivity extends Activity {
                 if (rep == 0 || rep % 5 == 0) tvZap(-1);
                 break;
             case KeyEvent.KEYCODE_DPAD_LEFT:
-                if (rep == 0) tvSwitchStream(1);
+                if (rep == 0 && tvFailed) tvGiveUp();
+                else if (rep == 0) tvSwitchStream(1);
                 break;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
                 if (rep == 0) tvSwitchSource(1);
@@ -9264,7 +9846,9 @@ public class MainActivity extends Activity {
                 break;
             default:
                 if (okKey && rep == 0) {
-                    if (!tvPlaying && tvWait != null && tvWait.getVisibility() == View.VISIBLE) {
+                    if (tvFailed) {
+                        tvTuneUser(tvCur, tvFirstSrc);
+                    } else if (!tvPlaying && tvWait != null && tvWait.getVisibility() == View.VISIBLE) {
                         // Чака се дълго: OK отваря самия сайт, там каналът може да се пусне на ръка.
                         if (tvCapturing && tvCapSrc >= 0) tvFirstSrc = tvCapSrc;
                         tvGiveUp();
@@ -10819,10 +11403,10 @@ public class MainActivity extends Activity {
 
     // Страницата е без звук; текущият поток продължава в родния плеър.
     private static final String TV_MUTE_JS =
-            "(function(){try{function m(){var a=document.querySelectorAll('video,audio');"
+            "(function(){try{function m(){if(window.__tvsitesSound)return;var a=document.querySelectorAll('video,audio');"
                     + "for(var i=0;i<a.length;i++){try{a[i].muted=true;a[i].volume=0;}catch(e){}}}"
                     + "m();if(!window.__tvm){window.__tvm=1;"
-                    + "document.addEventListener('play',function(e){try{e.target.muted=true;"
+                    + "document.addEventListener('play',function(e){if(window.__tvsitesSound)return;try{e.target.muted=true;"
                     + "e.target.volume=0;}catch(x){}},true);"
                     + "var t=0;new MutationObserver(function(){if(t)return;"
                     + "t=setTimeout(function(){t=0;m();},500);}).observe(document.documentElement,"
@@ -10856,6 +11440,12 @@ public class MainActivity extends Activity {
         int si = tvSrcNowIdx();
         if (si < 0 || si >= c.srcs.size()) return;
         TvSrc s = c.srcs.get(si);
+        if (tvSite) {
+            // Страницата вече е отворена и се гледа: търсенето минава през нашия плеър.
+            tvMoreChan = c;
+            tvTuneStream(c, si, TV_HUNT);
+            return;
+        }
         if (!tvPlaying || tvCapturing || !tvCapturable(s)) {
             tvShowBanner(2500, "Няма друг поток на този сайт · → за друг сайт");
             return;
