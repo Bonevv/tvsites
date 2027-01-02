@@ -9,6 +9,11 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // Android файловете за тестовете идват от огледалото на Google: Maven Central понякога ги отказва на GitHub.
+        maven {
+            url 'https://maven-central.storage-download.googleapis.com/maven2/'
+            content { includeModule 'org.robolectric', 'android-all-instrumented' }
+        }
         mavenCentral()
     }
 }

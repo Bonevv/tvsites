@@ -68,3 +68,21 @@ dependencies {
     // FileProvider за инсталиране на свалената нова версия
     implementation 'androidx.core:core:1.12.0'
 }
+
+// Android файловете, върху които вървят тестовете: sdk 21, sdk 28 и най-новият, който Robolectric иска винаги.
+// Тегли ги Gradle, веднъж, и ги пази между сглобяванията. Иначе всеки тест ги иска сам от Maven Central и при отказ пада.
+// Версиите вървят с версията на Robolectric.
+def androidForTests = ['5.0.2_r3-robolectric-r0-i7', '9-robolectric-4913185-2-i7', '15-robolectric-12650502-i7'].collectEntries { version ->
+    def files = configurations.detachedConfiguration(dependencies.create("org.robolectric:android-all-instrumented:$version"))
+    files.transitive = false
+    [version, files]
+}
+def androidForTestsDir = layout.buildDirectory.dir('android-for-tests')
+def copyAndroidForTests = tasks.register('copyAndroidForTests', Copy) {
+    androidForTests.each { version, files -> from(files) { into "org/robolectric/android-all-instrumented/$version" } }
+    into androidForTestsDir
+}
+tasks.withType(Test).configureEach {
+    dependsOn copyAndroidForTests
+    systemProperty 'maven.repo.local', androidForTestsDir.get().asFile.path
+}
